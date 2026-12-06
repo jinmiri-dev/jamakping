@@ -158,7 +158,6 @@ export default function Home() {
       </main>
       <footer className="wrap home-footer">
         <span>{t.footer}</span>
-        <span>개발자: 진미리</span>
       </footer>
     </div>
   )

@@ -204,7 +204,7 @@ const ko: Text = {
   loading: '연습을 준비하고 있어요…',
   notFound: '페이지를 찾을 수 없어요.',
   retry: '다시 시도',
-  adWait: '영상이 시작되기를 기다리고 있어요. 광고가 나오면 끝난 뒤에 이어서 재생돼요.',
+  adWait: '영상을 기다리고 있어요. 광고가 나오면 끝난 뒤 이어서 재생돼요. 건너뛰기가 보이면 눌러도 돼요.',
 }
 
 const en: Text = {
@@ -306,7 +306,7 @@ const en: Text = {
   loading: 'Getting ready…',
   notFound: 'Page not found.',
   retry: 'Try again',
-  adWait: 'Waiting for the video to start. If an ad is playing, the video continues after it ends.',
+  adWait: 'Waiting for the video. If an ad is playing, the video continues after it. You can tap Skip when it shows.',
 }
 
 const ja: Text = {
@@ -408,7 +408,7 @@ const ja: Text = {
   loading: '準備しています…',
   notFound: 'ページが見つかりません。',
   retry: 'もう一度試す',
-  adWait: '動画が始まるのを待っています。広告が流れているときは、終わったあとに続きが再生されます。',
+  adWait: '動画を待っています。広告が流れているときは、終わると続きが再生されます。「スキップ」が出たら押してもかまいません。',
 }
 
 const zh: Text = {
@@ -510,7 +510,7 @@ const zh: Text = {
   loading: '正在准备…',
   notFound: '找不到页面。',
   retry: '重试',
-  adWait: '正在等待视频开始。如果正在播放广告，广告结束后会继续播放。',
+  adWait: '正在等待视频。如果在播放广告，广告结束后会继续播放。出现“跳过”时可以点一下。',
 }
 
 const tw: Text = {
@@ -612,7 +612,7 @@ const tw: Text = {
   loading: '正在準備…',
   notFound: '找不到頁面。',
   retry: '重試',
-  adWait: '正在等待影片開始。如果正在播放廣告，廣告結束後會繼續播放。',
+  adWait: '正在等待影片。如果在播放廣告，廣告結束後會繼續播放。出現「略過」時可以按一下。',
 }
 
 const mn: Text = {
@@ -714,7 +714,7 @@ const mn: Text = {
   loading: 'Бэлдэж байна…',
   notFound: 'Хуудас олдсонгүй.',
   retry: 'Дахин оролдох',
-  adWait: 'Бичлэг эхлэхийг хүлээж байна. Зар гарч байвал дууссаны дараа үргэлжилнэ.',
+  adWait: 'Бичлэгийг хүлээж байна. Зар гарч байвал дууссаны дараа үргэлжилнэ. “Алгасах” гарвал дарж болно.',
 }
 
 export const TEXT: Record<Lang, Text> = { ko, en, ja, zh, tw, mn }

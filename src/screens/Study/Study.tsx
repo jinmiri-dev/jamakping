@@ -615,9 +615,16 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
     </section>
   )
 
+  const waitNote = videoWait && (
+    <p className="notice video-wait" role="status">
+      {t.adWait}
+    </p>
+  )
+
   const watch = (
     <section className="watch" aria-label={t.modes.whole.name}>
       <p className="watch-lead">{t.watchLead}</p>
+      {waitNote}
       <div className="watch-go">
         <button type="button" className="btn" onClick={() => player.current?.playFrom((material.lines[0].start ?? 0) + offset)}>
           ▶ {t.watchPlay}
@@ -740,6 +747,7 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
             {l.src}
           </p>
         ))}
+      {waitNote}
       <div className="row row-now" ref={rowRef} data-done={lineDone || undefined} data-wrong={res.wrongAt !== undefined || undefined}>
         <button type="button" className="row-play" aria-label={t.listen} title={t.listen} onMouseDown={(e) => e.preventDefault()} onClick={() => void listen()}>
           ▶
@@ -952,11 +960,6 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
           {phase === 'type' && side}
         </aside>
         <div className="study-main">
-          {videoWait && (phase === 'type' || phase === 'watch') && (
-            <p className="notice video-wait" role="status">
-              {t.adWait}
-            </p>
-          )}
           {phase === 'setup' && setup}
           {phase === 'watch' && watch}
           {phase === 'type' && (
