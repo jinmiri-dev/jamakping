@@ -89,6 +89,14 @@ npm test
 
 로컬에서 영상 검색·자막까지 쓰려면 `.env.local` 에 `VITE_WORKER_ORIGIN=<중계 서버 주소>` 를 넣습니다.
 
+## 운영자용 바로 가기
+
+Cloudflare 링크는 로그인한 사람의 계정으로 열립니다. 다른 사람이 눌러도 이 사이트의 숫자는 보이지 않습니다.
+
+- [방문자 수 보기](https://dash.cloudflare.com/?to=/:account/web-analytics): Cloudflare Web Analytics 에서 `jinmiri-dev.github.io` 를 누르면 방문 수, 들어온 경로, 나라, 기기가 나옵니다.
+- [중계 서버 요청 수 보기](https://dash.cloudflare.com/?to=/:account/workers-and-pages): `language-grade1` › Metrics 에 영상 검색과 자막 요청 수가 나옵니다.
+- [배포 기록 보기](https://github.com/jinmiri-dev/jamakping/actions): 「검사와 배포」가 돌아간 기록입니다.
+
 ## 문서
 
 - 아키텍처·API: [docs/아키텍처-API-ERD.md](docs/아키텍처-API-ERD.md)
