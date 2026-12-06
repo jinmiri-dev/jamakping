@@ -7,6 +7,7 @@
 import type { KeyDef, Layout } from '../types'
 import { jaMobileRomaji } from './ja-mobile-romaji'
 import { pcRows } from './ja-pc-romaji'
+import { DUBEOL } from '../../ko/keys'
 
 /** 휴대폰 쿼티 줄(일본어 로마자 자판과 같은 모양) */
 const mobileQwerty = (labels: Record<string, string> = {}): KeyDef[][] =>
@@ -19,6 +20,10 @@ export const zhPinyin: Layout = { id: 'zh-pinyin', lang: 'zh', device: 'pc', ver
 export const zhPinyinMobile: Layout = { id: 'zh-pinyin-mobile', lang: 'zh', device: 'mobile', verified: true, rows: mobileQwerty() }
 export const twPinyin: Layout = { id: 'tw-pinyin', lang: 'tw', device: 'pc', verified: true, rows: pcRows() }
 export const twPinyinMobile: Layout = { id: 'tw-pinyin-mobile', lang: 'tw', device: 'mobile', verified: true, rows: mobileQwerty() }
+
+/** 한국어 두벌식: PC 는 표준 자판, 휴대폰은 쿼티 모양 두벌식(천지인·나랏글은 그림 없이 친다) */
+export const koDubeolsik: Layout = { id: 'ko-dubeolsik', lang: 'ko', device: 'pc', verified: true, rows: pcRows(DUBEOL) }
+export const koDubeolsikMobile: Layout = { id: 'ko-dubeolsik-mobile', lang: 'ko', device: 'mobile', verified: true, rows: mobileQwerty(DUBEOL) }
 
 /** 병음 9키: 숫자 키에 글자가 묶여 있다 */
 export const NINE_KEY: Record<string, string> = Object.fromEntries(
@@ -83,6 +88,6 @@ export const mnCyrillicMobile: Layout = {
     ...pcRows(MN_KEYS)
       .slice(0, 4)
       .map((r, ri) => r.filter((key) => MN_KEYS[key.id] || key.id === 'shift').map((key, ci) => ({ ...key, ...(key.id === 'shift' ? { label: '⇧' } : {}), row: ri, col: ci, w: key.id === 'shift' ? 1.5 : undefined }))),
-    [k('sym', '123', 4, 0, 1.5), k('space', '공백', 4, 1, 5), k('enter', '확인', 4, 2, 2)],
+    [k('sym', '123', 4, 0, 1.5), k('space', 'space', 4, 1, 5), k('enter', '↵', 4, 2, 2)],
   ],
 }

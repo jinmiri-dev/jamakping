@@ -1,12 +1,14 @@
 /** 나눈 초안 줄 → 연습 재료. 읽기를 만들지 못하면 줄마다 "읽기 확인 필요"로 둔다. */
-import type { Lang } from '../lang'
+import type { AnyLang } from '../lang'
 import type { Line, Material, Segment } from '../types'
-import type { Segmenter } from './edit'
 import type { DraftLine } from './parse'
+
+/** 원문 한 줄 → 조각·읽기 */
+export type Segmenter = (src: string) => Segment[]
 
 export function buildDraftMaterial(opts: {
   id: string
-  lang: Lang
+  lang: AnyLang
   title: string
   lines: DraftLine[]
   /** 언어별 읽기 만들기. 불러오지 못했으면 null(줄마다 읽기 확인 필요) */

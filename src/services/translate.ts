@@ -2,7 +2,7 @@
  * 기기 번역(크롬·엣지에 들어 있는 번역기, 무료·한도 없음·기기 안에서 번역).
  * 서버 AI 의 하루 한도가 다 찼을 때 한국어 뜻과 낱말 뜻을 채운다. 지원하지 않는 브라우저·언어면 null.
  */
-import type { Lang } from '../engine/lang'
+import { htmlLangOf, type AnyLang } from '../engine/lang'
 
 interface DeviceTranslator {
   translate(text: string): Promise<string>
@@ -15,8 +15,9 @@ interface TranslatorApi {
 /** 브라우저에 따라 번역기 준비가 끝나지 않을 때가 있어 기다리는 시간을 정해 둔다 */
 const within = <T,>(p: Promise<T>, ms: number): Promise<T | null> => Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms))])
 
-type Side = Lang | 'ko'
-const CODE: Record<Side, string> = { en: 'en', ja: 'ja', zh: 'zh', tw: 'zh-Hant', mn: 'mn', ko: 'ko' }
+type Side = AnyLang
+/** 기기 번역기의 말 이름표(간체는 zh) */
+const codeOf = (l: Side) => (l === 'zh' ? 'zh' : htmlLangOf(l))
 const made = new Map<string, Promise<DeviceTranslator | null>>()
 
 function translator(from: Side, to: Side): Promise<DeviceTranslator | null> {
@@ -26,7 +27,7 @@ function translator(from: Side, to: Side): Promise<DeviceTranslator | null> {
     p = (async () => {
       const api = (globalThis as { Translator?: TranslatorApi }).Translator
       if (!api?.create) return null
-      const o = { sourceLanguage: CODE[from], targetLanguage: CODE[to] }
+      const o = { sourceLanguage: codeOf(from), targetLanguage: codeOf(to) }
       try {
         const a = await within(api.availability(o), 3000)
         if (!a || a === 'unavailable') return null
@@ -63,9 +64,6 @@ export async function translateOnDevice(from: Side, to: Side, text: string): Pro
     return null
   }
 }
-
-/** 한국어로. 못 하면 null */
-export const toKorean = (lang: Lang, text: string) => translateOnDevice(lang, 'ko', text)
 
 /** 빠진 줄만 차례로 채운다. 하나라도 실패하면(기기 번역이 없으면) 거기서 멈춘다. 채운 줄 수를 돌려준다 */
 export async function fillLines<T>(lines: T[], has: (l: T) => boolean, src: (l: T) => string, put: (i: number, text: string) => void, from: Side, to: Side): Promise<number> {

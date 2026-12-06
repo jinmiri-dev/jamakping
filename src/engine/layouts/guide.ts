@@ -2,6 +2,7 @@
 import { KANA_KEYS } from '../ja/kana12'
 import { kanaUnits, romajiKeys } from '../ja/romaji'
 import type { Segment } from '../types'
+import { jamoSeq } from '../ko/keys'
 import { keySteps } from './index'
 import type { Gesture, KeyStep, Layout } from './types'
 
@@ -24,9 +25,27 @@ function stepAfterRomaji(steps: KeyStep[], n: number): number {
   return steps.length
 }
 
+/** 키 n개(Shift 는 세지 않는다)를 친 뒤의 단계 위치 */
+function stepAfterKeys(steps: KeyStep[], n: number): number {
+  let typed = 0
+  for (let i = 0; i < steps.length; i++) {
+    if (typed === n) return i
+    if (steps[i].keyId !== 'shift') typed++
+  }
+  return steps.length
+}
+
 /** 일본어 밖: 단계의 글자를 이은 것과 지금까지 친(조합 중) 글자를 비교한다 */
 function guideOther(layout: Layout, seg: Segment, composing: string): { steps: KeyStep[]; nextIndex: number; matches: boolean } {
   const { steps } = keySteps(layout, seg)
+  // 한국어: 조합 중인 글자를 자모로 풀어 견준다(가방을 치는 중의 '갑'은 ㄱㅏㅂ 까지 친 것)
+  if (layout.lang === 'ko') {
+    const typed = jamoSeq(composing)
+    const target = steps.filter((s) => s.keyId !== 'shift').map((s) => s.text)
+    let n = 0
+    while (n < typed.length && typed[n] === target[n]) n++
+    return { steps, nextIndex: stepAfterKeys(steps, n), matches: n === typed.length }
+  }
   const pinyin = /pinyin/.test(layout.id)
   const comp = (pinyin ? composing.replace(/[\s']/g, '') : composing).toLowerCase()
   const target = steps.filter((s) => s.text.length === 1).map((s) => s.text).join('').toLowerCase()
@@ -37,7 +56,7 @@ function guideOther(layout: Layout, seg: Segment, composing: string): { steps: K
 
 const KEY_NAME: Record<string, string> = {
   space: 'Space', shift: 'Shift', semicolon: ';', comma: ',', period: '.', slash: '/', minus: '-', quote: "'",
-  bracketleft: '[', bracketright: ']', equal: '=', backquote: '`', sym: '기호',
+  bracketleft: '[', bracketright: ']', equal: '=', backquote: '`', sym: '123',
 }
 const keyName = (id: string) => KEY_NAME[id] ?? (/^k\d$/.test(id) ? id.slice(1) : id.length === 1 ? id.toUpperCase() : id)
 
@@ -54,6 +73,15 @@ function keysText(steps: KeyStep[]): string {
 function otherText(layout: Layout, seg: Segment): string {
   const steps = keySteps(layout, seg).steps
   const han = /\p{Script=Han}/u.test(seg.text)
+  if (layout.lang === 'ko') {
+    const parts: string[] = []
+    for (let i = 0; i < steps.length; i++) {
+      const shift = steps[i].keyId === 'shift'
+      const s = shift ? steps[++i] : steps[i]
+      parts.push(`${shift ? 'Shift+' : ''}${s.text === ' ' ? 'Space' : s.text}`)
+    }
+    return `${seg.text} → ${parts.join(' ')}`
+  }
   if (layout.lang === 'mn') {
     const head = `${seg.text}${seg.romaji ? ` (${seg.romaji})` : ''}`
     if (layout.device === 'mobile') return `${head} → ${[...seg.text].join(' ')}`
@@ -222,4 +250,126 @@ export function guideByKeys(steps: KeyStep[], pressed: string[]): { nextIndex: n
     else return { nextIndex: i, matches: false }
   }
   return { nextIndex: i, matches: true }
+}
+
+// ── 끊기지 않는 안내 ─────────────────────────────
+// 입력기로 치는 말(일본어·중국어·대만어)은 읽기를 다 친 뒤에도 변환(Space)·확정(Enter)이 남고,
+// 사람은 낱말 하나에서 멈추지 않고 뒤 낱말까지 이어 친다. 그 흐름을 그대로 따라간다.
+
+const TAIL = new Set(['변환', '후보', '확정'])
+const HAN = /\p{Script=Han}/u
+const CONVERTED = /[\p{Script=Han}ァ-ヶ]/u
+const ARROW: Record<Gesture, string> = { tap: '', left: '←', up: '↑', right: '→', down: '↓' }
+
+/**
+ * 화면에 보일 키 순서: keySteps 에 더해, 입력기로 치는 조각이면 확정(Enter)까지.
+ * 휴대폰은 키를 다 친 뒤 후보에서 고를 글(pick)을 알려 준다.
+ */
+export function flowSteps(layout: Layout, seg: Segment): { steps: KeyStep[]; pick?: string } | null {
+  const k = keySteps(layout, seg)
+  if (!k.confident || !k.steps.length) return null
+  const steps = [...k.steps]
+  const ime = layout.lang === 'ja' ? /[\u0080-\u{10ffff}]/u.test(seg.text) : (layout.lang === 'zh' || layout.lang === 'tw') && HAN.test(seg.text)
+  if (!ime) return { steps }
+  if (layout.device === 'pc') {
+    if ((layout.id === 'ja-pc-romaji' || layout.id === 'tw-zhuyin-pc') && steps[steps.length - 1].keyId !== 'enter') steps.push({ keyId: 'enter', text: '확정' })
+    return { steps }
+  }
+  return layout.lang !== 'ja' || k.convert ? { steps, pick: seg.text } : { steps }
+}
+
+export interface GuideFlow {
+  /** 지금 안내하는 조각(확정하지 않고 이어 치는 중이면 뒤 조각) */
+  seg: Segment
+  steps: KeyStep[]
+  nextIndex: number
+  matches: boolean
+  /** 키를 다 친 뒤 후보에서 고를 글(휴대폰) */
+  pick?: string
+}
+
+/**
+ * 지금 누를 키.
+ * segs: 지금 조각부터 줄 끝까지. composing: 지금 조각에서 친 글(확정한 앞부분 + 조합 중).
+ * raw: 입력기가 보여 주는 조합 글 그대로. rest: 줄에서 아직 확정하지 않은 원문. pressed: 조합 중에 누른 키 자리.
+ */
+export function guideFlow(layout: Layout, segs: Segment[], composing: string, o: { raw?: string; rest?: string; pressed?: string[] } = {}): GuideFlow | null {
+  if (!segs.length) return null
+  const first = flowSteps(layout, segs[0])
+  if (!first) return null
+  type Flow = NonNullable<ReturnType<typeof flowSteps>>
+  const out = (seg: Segment, f: Flow, nextIndex: number, matches: boolean): GuideFlow => ({ seg, steps: f.steps, nextIndex, matches, ...(f.pick ? { pick: f.pick } : {}) })
+  const comp = composing.normalize('NFKC')
+  const raw = (o.raw ?? composing).normalize('NFKC')
+  if (!comp && !raw) return out(segs[0], first, 0, true)
+
+  if (layout.lang === 'ja') {
+    // 변환한 뒤(조합 글이 한자·가타카나로 바뀜): 원문과 같으면 Enter 로 확정, 다르면 Space 로 다음 후보
+    if (CONVERTED.test(raw)) {
+      if (layout.device !== 'pc') return out(segs[0], first, first.steps.length, true)
+      let steps = first.steps
+      let spaceAt = steps.findIndex((s) => s.keyId === 'space' && s.text === '변환')
+      if (spaceAt < 0) {
+        const enterAt = steps.findIndex((s) => s.text === '확정')
+        spaceAt = enterAt < 0 ? steps.length : enterAt
+        steps = [...steps.slice(0, spaceAt), { keyId: 'space', text: '변환' }, { keyId: 'enter', text: '확정' }]
+      }
+      const tidy = (s: string) => s.normalize('NFKC').replace(/\s/g, '')
+      const right = !!o.rest && tidy(o.rest).startsWith(tidy(raw))
+      return { seg: segs[0], steps, nextIndex: right ? spaceAt + 1 : spaceAt, matches: true }
+    }
+    // 아직 가나: 확정하지 않고 뒤 낱말까지 이어 치면 그 낱말로 넘어가 계속 알려 준다
+    let left = toHiragana(comp)
+    /** 지나온 낱말 가운데 한자로 바꿔야 하는 것이 있다(그러면 가나뿐인 낱말 끝에서도 Enter 가 아니라 Space 먼저) */
+    let owesConvert = false
+    const converts = (steps: KeyStep[]) => steps.some((s) => s.text === '변환')
+    for (let i = 0; i < segs.length; i++) {
+      const f = i === 0 ? first : flowSteps(layout, segs[i])
+      if (!f) break
+      const reading = toHiragana((segs[i].reading ?? segs[i].text).normalize('NFKC'))
+      const canGoOn = i + 1 < segs.length && !!flowSteps(layout, segs[i + 1])
+      if (canGoOn && left.length > reading.length && left.startsWith(reading)) {
+        left = left.slice(reading.length)
+        owesConvert ||= converts(f.steps)
+        continue
+      }
+      const g = guideFor(layout, segs[i], left)
+      const enterAt = f.steps.findIndex((s) => s.text === '확정')
+      if (owesConvert && enterAt >= 0 && !converts(f.steps)) {
+        const steps = [...f.steps.slice(0, enterAt), { keyId: 'space', text: '변환' }, ...f.steps.slice(enterAt)]
+        return { seg: segs[i], steps, nextIndex: g.nextIndex, matches: g.matches }
+      }
+      return out(segs[i], f, g.nextIndex, g.matches)
+    }
+    return out(segs[0], first, 0, true)
+  }
+
+  // PC 병음·주음은 키가 하나로 정해져 있어, 누른 키 자리로 따라가는 쪽이 입력기 표시보다 정확하다
+  if (layout.device === 'pc' && (layout.lang === 'zh' || layout.lang === 'tw') && raw && o.pressed?.length) {
+    const b = guideByKeys(first.steps, o.pressed)
+    return out(segs[0], first, b.nextIndex, b.matches)
+  }
+  const g = guideFor(layout, segs[0], comp)
+  return out(segs[0], first, g.nextIndex, g.matches)
+}
+
+/** 변환·확정처럼 글자를 치는 키가 아닌 단계인가 */
+export const isTailStep = (s: KeyStep) => TAIL.has(s.text)
+
+/** 키 조각에 적을 글: 자판에 적힌 글자. PC 에서 영문 자리와 다르면 영문 자리(sub), 휴대폰은 그 키로 나오는 글자(sub) */
+export function chipOf(layout: Layout, step: KeyStep): { label: string; sub?: string } {
+  const pc = layout.device === 'pc'
+  if (step.keyId === 'shift') return { label: 'Shift' }
+  if (pc && step.keyId === 'space') return { label: 'Space' }
+  if (pc && step.keyId === 'enter') return { label: 'Enter' }
+  const def = layout.rows.flat().find((k) => k.id === step.keyId)
+  let label = def?.label ?? (step.text.trim() || keyName(step.keyId))
+  if (step.gesture && step.gesture !== 'tap') label += ARROW[step.gesture]
+  if (step.taps && step.taps > 1) label += `×${step.taps}`
+  if (pc) {
+    const latin = keyName(step.keyId)
+    return def && latin.length === 1 && latin.toUpperCase() !== def.label.toUpperCase() ? { label, sub: latin } : { label }
+  }
+  const made = step.text.trim()
+  return made && !TAIL.has(made) && made !== (def?.label ?? made) ? { label, sub: made } : { label }
 }

@@ -4,12 +4,17 @@
  * (줄 수가 맞는지 확인), 어긋난 묶음만 번역 전용 모델로 한 줄씩 다시 한다. 실패하면 null — 뜻 없이도 연습은 된다.
  */
 import type { Deps, Env } from './env'
-import type { SrcLang } from './transcript'
+import type { AnyLang, SrcLang } from './transcript'
+import { isLatin, langInfo } from '../../src/engine/langs'
 
 const NAME: Record<SrcLang, string> = { ko: 'Korean', ja: 'Japanese', en: 'English', zh: 'Simplified Chinese', tw: 'Traditional Chinese (Taiwan)', mn: 'Mongolian (Cyrillic)' }
 const CODE: Record<SrcLang, string> = { ko: 'ko', ja: 'ja', en: 'en', zh: 'zh', tw: 'zh', mn: 'mn' }
 const CHAT = ['@cf/meta/llama-4-scout-17b-16e-instruct', '@cf/meta/llama-3.3-70b-instruct-fp8-fast']
 const LINE_MODEL = '@cf/meta/m2m100-1.2b'
+const pick = <T>(table: Partial<Record<SrcLang, T>>, lang: AnyLang): T | undefined => (table as Record<string, T>)[lang]
+/** 번역 모델에게 알려 줄 말 이름과, 번역 전용 모델의 이름표 */
+const nameOf = (lang: AnyLang) => pick(NAME, lang) ?? langInfo(lang).en
+const codeOf = (lang: AnyLang) => pick(CODE, lang) ?? langInfo(lang).m2m ?? lang
 const CHUNK = 20
 /** 그 언어 뜻에 남으면 안 되는 글자 */
 const STRAY: Partial<Record<SrcLang, RegExp>> = {
@@ -21,14 +26,19 @@ const STRAY: Partial<Record<SrcLang, RegExp>> = {
   tw: /[\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]/u,
 }
 /** 번역 전용 모델(m2m100)은 몽골어를 엉뚱하게 옮겨(없는 회사 이름·나라를 지어냄) 쓰지 않는다 */
-const LINE_OK = (from: SrcLang, to: SrcLang) => from !== 'mn' && to !== 'mn'
+/** 텔루구어는 그 모델이 모르는 말이다 */
+const NO_LINE = new Set(['mn', 'te'])
+const LINE_OK = (from: AnyLang, to: AnyLang) => !NO_LINE.has(from) && !NO_LINE.has(to)
+/** 뜻에 남으면 안 되는 글자: 여섯은 위 표, 라틴 글자 말은 한자·한글·가나 */
+const CJK = /[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}]/u
+const strayOf = (to: AnyLang) => pick(STRAY, to) ?? (isLatin(to) ? CJK : undefined)
 
 /**
  * 원문에 없는 영문 낱말(3글자 이상)이 뜻에 생기면 지어낸 번역으로 본다(예: 몽골어 기사 뜻에 "Cisco").
  * 원문이 라틴 글자(영어)거나 뜻이 라틴 글자 언어면 보지 않는다.
  */
-export function inventedLatin(src: string, out: string, to: SrcLang): boolean {
-  if (to === 'en') return false
+export function inventedLatin(src: string, out: string, to: AnyLang): boolean {
+  if (isLatin(to)) return false
   const have = new Set((src.match(/[A-Za-z]{3,}/g) ?? []).map((w) => w.toLowerCase()))
   return (out.match(/[A-Za-z]{3,}/g) ?? []).some((w) => !have.has(w.toLowerCase()))
 }
@@ -49,7 +59,7 @@ export function parseArray(text: string, n: number): string[] | null {
   }
 }
 
-export async function aiTranslate(env: Env, _deps: Deps, from: SrcLang, to: SrcLang, texts: string[]): Promise<string[] | null> {
+export async function aiTranslate(env: Env, _deps: Deps, from: AnyLang, to: AnyLang, texts: string[]): Promise<string[] | null> {
   if (!env.AI || !texts.length) return null
   let calls = 0
   const ai = async (model: string, input: unknown) => {
@@ -68,7 +78,7 @@ export async function aiTranslate(env: Env, _deps: Deps, from: SrcLang, to: SrcL
           messages: [
             {
               role: 'system',
-              content: `You translate song lyrics, subtitles and news sentences from ${NAME[from]} to natural ${NAME[to]} for language learners. Translate each line faithfully; never add facts, names or words that are not in the line. Reply with only a JSON array of ${part.length} strings, one translation per input line, same order. Write only in ${NAME[to]} script; write people and place names in ${NAME[to]} script too. Never add the original or English words in parentheses. No notes.`,
+              content: `You translate song lyrics, subtitles and news sentences from ${nameOf(from)} to natural ${nameOf(to)} for language learners. Translate each line faithfully; never add facts, names or words that are not in the line. Reply with only a JSON array of ${part.length} strings, one translation per input line, same order. Write only in ${nameOf(to)} script; write people and place names in ${nameOf(to)} script too. Never add the original or English words in parentheses. No notes.`,
             },
             { role: 'user', content: JSON.stringify(part) },
           ],
@@ -85,7 +95,7 @@ export async function aiTranslate(env: Env, _deps: Deps, from: SrcLang, to: SrcL
     else if (LINE_OK(from, to))
       for (let k = 0; k < part.length && calls < BUDGET; k++) {
         try {
-          const t = ((await ai(LINE_MODEL, { text: part[k], source_lang: CODE[from], target_lang: CODE[to] })).translated_text ?? '').trim()
+          const t = ((await ai(LINE_MODEL, { text: part[k], source_lang: codeOf(from), target_lang: codeOf(to) })).translated_text ?? '').trim()
           out[i + k] = inventedLatin(part[k], t, to) ? '' : t
         } catch (e) {
           console.warn('ai line failed', String(e))
@@ -93,7 +103,7 @@ export async function aiTranslate(env: Env, _deps: Deps, from: SrcLang, to: SrcL
       }
   }
   // 다른 글자가 섞인 줄(예: 한국어 뜻에 한자·가나가 남음)은 번역 전용 모델로 다시
-  const stray = STRAY[to]
+  const stray = strayOf(to)
   for (let k = 0; k < out.length && stray && calls < BUDGET + 10; k++) {
     if (!out[k] || !stray.test(out[k])) continue
     if (!LINE_OK(from, to)) {
@@ -101,7 +111,7 @@ export async function aiTranslate(env: Env, _deps: Deps, from: SrcLang, to: SrcL
       continue
     }
     try {
-      const t = ((await ai(LINE_MODEL, { text: texts[k], source_lang: CODE[from], target_lang: CODE[to] })).translated_text ?? '').trim()
+      const t = ((await ai(LINE_MODEL, { text: texts[k], source_lang: codeOf(from), target_lang: codeOf(to) })).translated_text ?? '').trim()
       out[k] = t && !stray.test(t) && !inventedLatin(texts[k], t, to) ? t : ''
     } catch {
       out[k] = ''

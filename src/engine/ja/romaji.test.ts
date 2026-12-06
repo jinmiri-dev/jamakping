@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { kanaUnits, romajiKeys, romajiOf } from './romaji'
-import { starterMaterial } from '../../content/starter'
+import { starterMaterial } from '../testdata'
 
 const keys = (s: string) => romajiKeys(s).join(' ')
 

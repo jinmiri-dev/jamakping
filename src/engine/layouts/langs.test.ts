@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import { getLayout, keySteps, layoutsFor } from './index'
 import { guideFor, guideText } from './guide'
 import type { Segment } from '../types'
-import { starterMaterial, starterSets } from '../../content/starter'
+import { starterMaterial, starterSets } from '../testdata'
 
 const seg = (text: string, reading = text, extra: Partial<Segment> = {}): Segment => ({ text, reading, isWord: true, confident: true, ...extra })
 const ids = (layout: Parameters<typeof keySteps>[0], s: Segment) => keySteps(layout, s).steps.map((x) => x.keyId).join(' ')

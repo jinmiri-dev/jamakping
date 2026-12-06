@@ -33,6 +33,4 @@ spike-output/
 public/_audit/
 public/_measure.html
 
-# 카드 원본(PNG)은 크므로 올리지 않고, 줄인 WebP 만 배포한다
-public/cards/*.png
 public/dict/

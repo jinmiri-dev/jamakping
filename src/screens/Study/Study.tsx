@@ -1,57 +1,42 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type CompositionEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { safeLink } from '../../engine/url'
 import { useApp } from '../../app/AppState'
 import { href } from '../../app/routes'
-import { AppHeader, FriendBubble, FriendImage, StatusNotice, Sentences } from '../../components/components'
 import KeyboardMap from '../../components/KeyboardMap'
-import { pickLine, STAGE_LINES, type FriendLine, type Situation } from '../../content/friendLines'
-import { clockEvent, stageOf, type ClockState } from '../../engine/friend/clock'
-import { nextHintLevel, type HintLevel, type HintMemory } from '../../engine/hint/hint'
+import Mascot from '../../components/Mascot'
+import TopBar from '../../components/TopBar'
+import YouTubePlayer, { type PlayerHandle } from '../../components/YouTubePlayer'
 import { keyboardTrouble, layoutFromComposition, TROUBLE_TEXT } from '../../engine/detect'
 import { explainMistake } from '../../engine/judge/explain'
 import { composingAhead, judge, significantChars } from '../../engine/judge/judge'
-import { DEFAULT_LAYOUT, getLayout, LAYOUT_LABEL, layoutsFor, mnPcChar } from '../../engine/layouts'
-import { LANG_NAME } from '../../engine/lang'
-import { guideByKeys, guideFor, guideText, keyIdOfCode, remainingSeg, stepSpeech } from '../../engine/layouts/guide'
-import { newReviewItem, reviewId, schedule } from '../../engine/review/schedule'
-import { avgLineMs } from '../../engine/stats/compare'
-import { dayKey } from '../../engine/stats/trend'
-import type { LayoutId, LineResult, Material, Progress, Segment, Word } from '../../engine/types'
-import { sentenceGroups } from '../../engine/text'
-import { getMaterial } from '../../services/materials'
-import YouTubePlayer, { type PlayerHandle } from '../../components/YouTubePlayer'
-import { getGloss, workerOrigin, type WordPair } from '../../services/api'
-import { currentPair, koRange, placePairs } from '../../engine/pairs'
-import { speak, stopSpeaking } from '../../services/speech'
-import { syncStep } from '../../services/youtubeSync'
-import { playSfx } from '../../services/sfx'
-import { fillLines } from '../../services/translate'
-import { getMaterialBest, ghostProgress, saveRun, type MaterialBest } from '../../services/records'
+import { judgeKo } from '../../engine/judge/ko'
+import { isHangul } from '../../engine/ko/keys'
+import { htmlLangOf, isLang, layoutLangOf, type AnyLang } from '../../engine/lang'
+import { DEFAULT_LAYOUT, getLayout, keySteps, LAYOUT_LABEL, layoutsFor, mnPcChar } from '../../engine/layouts'
+import { chipOf, guideFlow, isTailStep, keyIdOfCode, remainingSeg, stepSpeech } from '../../engine/layouts/guide'
 import { perMinute, sessionStats } from '../../engine/stats/speed'
-import KeyboardSheet from './KeyboardSheet'
+import { STUDY_MODES, type LayoutId, type Line, type LineResult, type Material, type Progress, type Segment } from '../../engine/types'
+import { dictionaryUrl, lookupForm, wordMeaning } from '../../services/meaning'
+import { speak, stopSpeaking } from '../../services/speech'
+import { fillLines } from '../../services/translate'
+import { syncStep } from '../../services/youtubeSync'
 import { lineRecorder } from './lineRecorder'
-import WordDrawer from './WordDrawer'
-import { REVIEW_ID } from '../../services/review'
 import './Study.css'
 
-const LEVEL_NAME: Record<HintLevel, string> = { full: '전체', line: '한 줄', off: '없음' }
-/** 움직임 줄이기를 켜면 이 상황에서만 말한다(캐릭터-말투 2장) */
-const CALM: Situation[] = ['hello', 'step', 'rest', 'sixty', 'finish']
+type Phase = 'setup' | 'watch' | 'type' | 'done'
 
 function useDevice(setting: 'auto' | 'pc' | 'mobile'): 'pc' | 'mobile' {
   const [coarse] = useState(() => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches)
   return setting === 'auto' ? (coarse ? 'mobile' : 'pc') : setting
 }
 
-/** 휴대폰 키보드가 올라오면 보이는 높이를 --vvh 에 넣고, 화면이 크게 줄었는지(키보드가 올라왔는지) 알려 준다 */
-function useVisualViewport(): boolean {
+/** 휴대폰 키보드가 올라와 보이는 화면이 크게 줄었는지 */
+function useKeyboardUp(): boolean {
   const [shrunk, setShrunk] = useState(false)
   useEffect(() => {
     const vv = window.visualViewport
     if (!vv) return
     let tallest = vv.height
     const set = () => {
-      document.documentElement.style.setProperty('--vvh', `${vv.height}px`)
       tallest = Math.max(tallest, vv.height)
       setShrunk(vv.height < tallest - 150)
     }
@@ -60,23 +45,6 @@ function useVisualViewport(): boolean {
     return () => vv.removeEventListener('resize', set)
   }, [])
   return shrunk
-}
-
-/** 키 안내 한 줄: '→' 로 나눈 덩어리(예: Z A O S H A N G)는 가운데서 줄이 바뀌지 않게 묶는다 */
-function GuideParts({ text }: { text: string }) {
-  return (
-    <>
-      {text.split(' → ').map((p, i) => (
-        <span key={i}>
-          {i > 0 && ' '}
-          <span className="guide-part">
-            {i > 0 && '→ '}
-            {p}
-          </span>
-        </span>
-      ))}
-    </>
-  )
 }
 
 /** 키보드에 없어 칠 수 없는 글자 */
@@ -92,35 +60,32 @@ function segmentStarts(segs: Segment[]): number[] {
   })
 }
 
-/** 원문 위에 보이는 읽기: 일본어 후리가나, 중국어 병음, 대만어 주음, 몽골어 로마자 전사, 영어 없음 */
-function rubyOf(lang: Material['lang'], g: Segment): string | undefined {
+/** 원문 위에 보이는 발음: 일본어 후리가나, 중국어 병음, 대만어 주음, 몽골어·한국어 로마자, 영어 없음 */
+function rubyOf(lang: AnyLang, g: Segment): string | undefined {
   if (lang === 'tw') return g.zhuyin
-  if (lang === 'mn') return g.romaji
+  if (lang === 'mn' || lang === 'ko') return g.romaji
   if (lang === 'en') return undefined
   return g.reading && g.reading !== g.text ? g.reading : undefined
 }
 
-function minutesSeconds(ms: number) {
-  const s = Math.floor(ms / 1000)
+const clock = (ms: number) => {
+  const s = Math.round(ms / 1000)
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
-
-function minutes(ms: number) {
-  return `${Math.floor(ms / 60000)}분`
-}
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 export default function Study({ materialId }: { materialId: string }) {
-  const { store } = useApp()
+  const { store, t } = useApp()
   const [loaded, setLoaded] = useState<{ material: Material | null; initial: Progress | null } | undefined>(undefined)
   useEffect(() => {
     let alive = true
-    void Promise.all([getMaterial(store, materialId), store.getProgress(materialId)]).then(async ([material, initial]) => {
+    void Promise.all([store.getMaterial(materialId), store.getProgress(materialId)]).then(async ([material, initial]) => {
       if (!alive) return
       setLoaded({ material, initial })
-      // 한국어 뜻이 빠진 줄(서버 AI 하루 한도로 못 채운 줄)은 크롬·엣지의 기기 번역으로 채운다
+      // 뜻이 빠진 줄(서버 번역 하루 한도로 못 채운 줄)은 크롬·엣지의 기기 번역으로 채운다
       if (!material || material.lines.every((l) => l.ko)) return
       const lines = [...material.lines]
-      const n = await fillLines(lines, (l) => !!l.ko, (l) => l.src, (i, ko) => (lines[i] = { ...lines[i], ko }), material.lang, 'ko')
+      const n = await fillLines(lines, (l) => !!l.ko, (l) => l.src, (i, ko) => (lines[i] = { ...lines[i], ko }), material.lang, material.meaningLang ?? 'ko')
       if (!n || !alive) return
       const next = { ...material, lines }
       setLoaded((x) => (x && x.material?.id === next.id ? { ...x, material: next } : x))
@@ -130,411 +95,313 @@ export default function Study({ materialId }: { materialId: string }) {
       alive = false
     }
   }, [store, materialId])
+
   if (loaded === undefined)
     return (
-      <main className="app">
-        <section className="center">
-          <p className="busy" aria-live="polite">
-            연습을 준비하고 있어요. 처음 여는 레슨은 읽기(후리가나·병음)를 만드느라 몇 초 걸려요.
+      <div className="page">
+        <TopBar back="#/" />
+        <main className="center">
+          <Mascot mood="idle" className="mascot mascot-md" />
+          <p className="busy" role="status">
+            {t.loading}
           </p>
-        </section>
-      </main>
+        </main>
+      </div>
     )
   const { material, initial } = loaded
-  if (!material)
+  if (!material || !material.lines.length)
     return (
-      <main className="app">
-        <section className="center">
-          <h1>연습 재료를 찾을 수 없어요</h1>
-          <a className="link" href="#/">
-            처음으로
+      <div className="page">
+        <TopBar back="#/" />
+        <main className="center">
+          <Mascot mood="oops" className="mascot mascot-md" />
+          <h1 className="display">{t.notFound}</h1>
+          <a className="btn" href="#/">
+            {t.home}
           </a>
-        </section>
-      </main>
+        </main>
+      </div>
     )
   return <StudyView material={material} initial={initial} />
 }
 
 function StudyView({ material, initial }: { material: Material; initial: Progress | null }) {
-  const { store, settings, setSettings } = useApp()
+  const { store, settings, setSettings, ui, t } = useApp()
   const device = useDevice(settings.device)
-  const viewportShrunk = useVisualViewport()
-  const reduceMotion = settings.reduceMotion || (typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const keyboardUp = useKeyboardUp()
+  const lang = material.lang
+  const to = material.meaningLang ?? 'ko'
+  const htmlLang = htmlLangOf(lang)
+  const toHtmlLang = htmlLangOf(to)
+  /** 읽기·실수 풀이까지 갖춘 여섯 말이면 그 말 */
+  const rich = isLang(lang) ? lang : null
+  /** 자판 그림을 보여 줄 말(라틴 글자 말은 영문 자판, 그 밖의 말은 없음) */
+  const kbLang = layoutLangOf(lang)
+  const mode = settings.mode
+  const total = material.lines.length
 
-  // 다 친 재료를 다시 열면 처음부터, 지난 회차 평균은 비교용으로 남긴다
-  const restart = !!initial && initial.lineIndex >= material.lines.length
-  const prevAvgMs = restart && initial!.results.length ? initial!.results.reduce((a, r) => a + r.ms, 0) / initial!.results.length : initial?.prevAvgMs
-  const [idx, setIdx] = useState(restart ? 0 : (initial?.lineIndex ?? 0))
-  const [results, setResults] = useState<LineResult[]>(restart ? [] : (initial?.results ?? []))
+  // 다 친 영상을 다시 열면 처음부터
+  const finished = !!initial && initial.lineIndex >= total
+  const [phase, setPhase] = useState<Phase>('setup')
+  const [idx, setIdx] = useState(finished ? 0 : (initial?.lineIndex ?? 0))
+  const [results, setResults] = useState<LineResult[]>(finished ? [] : (initial?.results ?? []))
   const [value, setValue] = useState('')
+  /** 채점하는 글(한국어 밖에서는 입력기가 확정한 글자만) */
   const [committed, setCommitted] = useState('')
   const [composing, setComposing] = useState('')
-  /** 줄마다 낱말 짝(원문 낱말 ↔ 한국어 뜻). 중계 서버가 만들어 두고, 이 화면은 앞 몇 줄을 미리 받아 둔다 */
-  const [pairs, setPairs] = useState<Record<string, WordPair[]>>({})
-  const asked = useRef(new Set<string>())
-  /** 입력기로 조합하는 동안 실제로 누른 키 자리(입력기가 글자를 어떻게 보여 주든 사람이 친 순서) */
+  /** 입력기로 조합하는 동안 실제로 누른 키 자리 */
   const [pressed, setPressed] = useState<string[]>([])
   const [lineDone, setLineDone] = useState(false)
-  const [videoSaved, setVideoSaved] = useState(false)
-  // 영상과 줄 시간 맞추기(가사 저장소 가사는 뮤직비디오와 조금 어긋날 수 있다). 재료에 저장해 다음에도 쓴다
-  const [offset, setOffset] = useState(material.timeOffset ?? 0)
-  function nudge(by: number) {
-    const next = Math.round((offset + by) * 10) / 10
-    setOffset(next)
-    void store.saveMaterial({ ...material, timeOffset: next })
-  }
-  useEffect(() => {
-    if (material.youtubeId) void store.listSaved(material.lang).then((list) => setVideoSaved(list.some((v) => v.videoId === material.youtubeId)))
-  }, [store, material])
-  /** 자동으로 넘어갈 때 그 사이 다른 줄로 옮겼는지 보려고 */
-  const idxRef = useRef(idx)
-  idxRef.current = idx
-  const [hintMem, setHintMem] = useState<HintMemory>({})
-  const [lastInputAt, setLastInputAt] = useState(() => Date.now())
-  const [now, setNow] = useState(() => Date.now())
-  /** 틀리지 않고 이어서 맞힌 줄 수(콤보) */
-  const [combo, setCombo] = useState(0)
-  /** 경주 상대: 같은 재료를 가장 빨리 쳤던 지난 기록 */
-  const [ghost, setGhost] = useState<MaterialBest | null>(null)
-  useEffect(() => {
-    void getMaterialBest(store, material.id).then((b) => setGhost(b && b.lineMs.length === material.lines.length ? b : null))
-  }, [store, material])
-  /** 문장 목록(누르면 그 문장을 읽어 준다) */
-  const [listOpen, setListOpen] = useState(false)
-  const [bubble, setBubble] = useState<{ line: FriendLine | null; at: number }>({ line: null, at: 0 })
-  const [sheetOpen, setSheetOpen] = useState(false)
-  const [voiceNote, setVoiceNote] = useState('')
-  /** 키보드 자동 인식 알림(바꿨어요 / 이 키보드가 아닌 것 같아요) */
+  /** 같은 줄을 다시 시작할 때(처음부터·공부법 바꾸기)도 줄 시작 동작을 다시 하게 */
+  const [round, setRound] = useState(0)
+  const [watchIdx, setWatchIdx] = useState(-1)
   const [kbNote, setKbNote] = useState('')
-  // 휴대폰도 처음부터 자판 그림을 펼쳐 둔다(무엇을 누를지 바로 보이게). 접을 수 있다
-  const [mobileMap, setMobileMap] = useState(true)
-  /** 입력칸에 손가락이 들어가 있으면(휴대폰 키보드가 올라와 있으면) 자판 그림을 숨기고 안내 줄만 */
+  const [word, setWord] = useState<{ at: number; text: string; reading?: string; meaning: string | null | undefined } | null>(null)
   const [inputFocused, setInputFocused] = useState(false)
-  /** 자동 포커스만으로는 키보드가 안 올라오므로, 직접 눌렀거나 화면이 줄었을 때만 올라온 것으로 본다 */
-  const [inputTapped, setInputTapped] = useState(false)
-  const kbUp = device === 'mobile' && inputFocused && (inputTapped || viewportShrunk)
-  const [words, setWords] = useState<Word[]>([])
-  const [wordsOpen, setWordsOpen] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
+  // 영상과 줄 시간 맞추기(가사 저장소의 가사는 뮤직비디오와 조금 어긋날 수 있다). 재료에 저장해 다음에도 쓴다
+  const [offset, setOffset] = useState(material.timeOffset ?? 0)
 
   const composingRef = useRef(false)
-  const clock = useRef<ClockState>({ activeMs: initial?.activeMs ?? 0, lastAt: null })
-  const [activeMs, setActiveMs] = useState(clock.current.activeMs)
-  const shownStage = useRef(stageOf(clock.current.activeMs))
-  const lastSaid = useRef<string | undefined>(undefined)
-  const linesSinceChat = useRef(0)
-  const streak = useRef(0)
-  const oopsSaid = useRef(false)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const doneRef = useRef(false)
+  const idxRef = useRef(idx)
+  idxRef.current = idx
+  const phaseRef = useRef(phase)
+  phaseRef.current = phase
+  const inputRef = useRef<HTMLTextAreaElement>(null)
+  const rowRef = useRef<HTMLDivElement>(null)
+  const watchRef = useRef<HTMLOListElement>(null)
+  const keysRef = useRef<HTMLDivElement>(null)
   const player = useRef<PlayerHandle>(null)
+  const lastVideoT = useRef(0)
 
-  const line = material.lines[idx]
-  useEffect(() => {
-    if (settings.show.pairs === false) return
-    const want = material.lines.slice(idx, idx + 2).filter((l) => l.ko && !asked.current.has(l.id))
-    if (!want.length) return
-    want.forEach((l) => asked.current.add(l.id))
-    void getGloss(
-      material.lang,
-      want.map((l) => ({ src: l.src, ko: l.ko! })),
-    ).then((got) => setPairs((p) => ({ ...p, ...Object.fromEntries(want.map((l, i) => [l.id, got[i]])) })))
-  }, [idx, material, settings.show.pairs])
-
-  const lang = material.lang
-  const htmlLang = LANG_NAME[lang].htmlLang
-  const saved = settings.layout[lang]
-  const layoutId: LayoutId = saved && getLayout(saved).lang === lang && getLayout(saved).device === device ? saved : DEFAULT_LAYOUT[lang][device]
-  const layout = getLayout(layoutId)
-  // 채점: 기본은 띄어쓰기·문장부호까지. 그 키보드로 칠 수 없는 글자(몽골어 키릴 PC 의 !)는 건너뛴다
+  const line = material.lines[Math.min(idx, total - 1)]
+  const saved = kbLang ? settings.layout[kbLang] : undefined
+  const layoutId: LayoutId | null = !kbLang ? null : saved && getLayout(saved).lang === kbLang && getLayout(saved).device === device ? saved : DEFAULT_LAYOUT[kbLang][device]
+  const layout = layoutId ? getLayout(layoutId) : null
   const strict = !settings.easyGrading
-  const skip = SKIP_CHARS[layoutId]
-  const recorder = useMemo(() => lineRecorder(line.src, strict, skip), [line, strict, skip])
+  const skip = layoutId ? SKIP_CHARS[layoutId] : undefined
+  const recorder = useMemo(
+    () => lineRecorder(line.src, strict, skip),
+    // 같은 줄을 다시 시작해도 새 기록으로
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [line, strict, skip, round],
+  )
+  const kbUp = device === 'mobile' && inputFocused && keyboardUp
 
-  const say = useCallback(
-    (situation: Situation, override?: FriendLine) => {
-      if (reduceMotion && !CALM.includes(situation)) return
-      const l = override ?? pickLine(settings.friend, situation, lastSaid.current)
-      lastSaid.current = l.text
-      setBubble({ line: l, at: Date.now() })
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+
+  /** 줄 하나 듣기: 영상의 그 구간. 다 들으면 풀린다. */
+  const listen = useCallback(
+    async (l: Line = line) => {
+      if (l.start !== undefined && player.current) {
+        await player.current.playSegment(l.start + offset, (l.end ?? l.start + 5) + offset, settings.rate)
+        return
+      }
+      await speak(l.src, { lang, voice: 'female', rate: settings.rate })
     },
-    [reduceMotion, settings.friend],
+    [line, lang, offset, settings.rate],
   )
 
+  const persist = useCallback(
+    (lineIndex: number, list: LineResult[]) => void store.saveProgress({ materialId: material.id, lineIndex, results: list, updatedAt: Date.now() }),
+    [store, material.id],
+  )
+
+  const goTo = useCallback(
+    (n: number) => {
+      if (n >= total) {
+        player.current?.pause()
+        setPhase('done')
+        return
+      }
+      setIdx(Math.max(0, n))
+    },
+    [total],
+  )
+
+  // 줄을 시작할 때: 입력을 비우고, 듣고 치는 공부법이면 그 줄을 들려준다
   useEffect(() => {
-    void store.listWords(material.lang).then(setWords)
-  }, [store, material.lang])
-  const savedText = useMemo(() => new Set(words.map((w) => w.text)), [words])
-  const isReview = material.id === REVIEW_ID
-
-  // 처음 들어왔을 때 인사(복습이면 복습 인사). 키보드는 치기 시작하면 알아서 맞추므로 고르기 창을 먼저 띄우지 않는다
-  useEffect(() => {
-    say(isReview ? 'review' : 'hello')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  // 1초마다 다시 그려 2초 멈춤(안내 다시 보이기)을 반영한다
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000)
-    const onVis = () => {
-      clock.current = clockEvent(clock.current, Date.now(), document.hidden ? 'hide' : 'show')
-    }
-    document.addEventListener('visibilitychange', onVis)
-    return () => {
-      clearInterval(t)
-      document.removeEventListener('visibilitychange', onVis)
-    }
-  }, [])
-
-  /** 이 줄 듣기. 다 들으면 풀린다(자동으로 다음 줄로 넘어갈 때 기다린다). */
-  const listen = useCallback(async () => {
-    // 유튜브 재료는 영상의 그 줄 구간을 들려준다
-    if (material.youtubeId && line.start !== undefined && player.current) {
-      setVoiceNote('')
-      await player.current.playSegment(line.start + offset, (line.end ?? line.start + 5) + offset, settings.rate)
-      return
-    }
-    const r = await speak(line.src, { lang: material.lang, voice: settings.voice[material.lang] ?? 'female', rate: settings.rate })
-    setVoiceNote(
-      r.source === 'none'
-        ? // 크롬·삼성 인터넷에는 몽골어 등 목소리가 없는 경우가 많다. PC 의 Edge 는 무료 온라인 목소리를 갖고 있다
-          `이 브라우저에는 ${LANG_NAME[material.lang].ko} 목소리가 없어요. PC의 Microsoft Edge로 열면 ${LANG_NAME[material.lang].ko} 목소리로 들을 수 있어요.`
-        : r.source === 'device' && workerOrigin()
-          ? '기기 목소리로 읽고 있어요.'
-          : '',
-    )
-  }, [line, material, settings.voice, settings.rate, offset])
-
-  // 유튜브 재료: 영상이 지금 줄 끝을 지나면 멈추고, 진행 막대를 끌어 다른 줄로 가면 그 줄로(함께 가기)
-  const lastVideoT = useRef(0)
-  const onVideoTime = (t: number) => {
-    const prevT = lastVideoT.current
-    lastVideoT.current = t
-    const step = syncStep(material.lines, idxRef.current, prevT - offset, t - offset)
-    if (step.pause) player.current?.pause()
-    if (step.goTo !== undefined) setIdx(step.goTo)
-  }
-
-  // 0.75배를 누르면 그 빠르기로 바로 다시 들려준다(눌렀는데 아무 일 없지 않게)
-  const firstRate = useRef(true)
-  useEffect(() => {
-    if (firstRate.current) {
-      firstRate.current = false
-      return
-    }
-    void listen()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settings.rate])
-
-  // 줄이 바뀌면 입력을 비우고, 설정이 켜져 있으면 듣기
-  useEffect(() => {
+    if (phase !== 'type') return
     setValue('')
     setCommitted('')
     setComposing('')
+    setPressed([])
     setLineDone(false)
-    oopsSaid.current = false
+    setWord(null)
+    doneRef.current = false
     stopSpeaking()
-    // 줄 시작 때 자동으로 듣기: 설정, 또는 유튜브 재료는 기본으로(기획안 10장)
-    if (settings.autoListen || material.kind === 'youtube') void listen()
+    if (mode !== 'whole') void listen()
     inputRef.current?.focus({ preventScroll: true })
+    if (device === 'mobile') rowRef.current?.scrollIntoView?.({ block: 'center' })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idx])
+  }, [idx, phase, round])
 
-  const res = judge(line.src, committed, { strict, skip })
+  // 긴 줄이 여러 줄로 넘어가면 입력칸도 같이 늘어난다
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [value, idx, phase])
+
+  // 영상 시각: 듣는 동안은 지금 나오는 줄을 따라가고, 치는 동안은 지금 줄 끝에서 멈춘다(진행 막대를 끌면 그 줄로)
+  const onVideoTime = (time: number) => {
+    const prevT = lastVideoT.current
+    lastVideoT.current = time
+    const at = time - offset
+    if (phaseRef.current === 'watch') {
+      const last = material.lines[total - 1]
+      if (at >= (last.end ?? Infinity) - 0.2) {
+        player.current?.pause()
+        setRound((r) => r + 1)
+        setPhase('type')
+        return
+      }
+      setWatchIdx(material.lines.findLastIndex((l) => l.start !== undefined && l.start <= at))
+      return
+    }
+    if (phaseRef.current !== 'type') return
+    const step = syncStep(material.lines, idxRef.current, prevT - offset, at)
+    if (step.pause) player.current?.pause()
+    if (step.goTo !== undefined) setIdx(step.goTo)
+  }
+  useEffect(() => {
+    if (phase !== 'watch' || watchIdx < 0) return
+    watchRef.current?.children[watchIdx]?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  }, [phase, watchIdx])
+
+  // ── 판정 ──────────────────────────────────────
+  const ko = lang === 'ko' ? judgeKo(line.src, committed, { strict, skip }) : null
+  const res = ko ?? judge(line.src, committed, { strict, skip })
   const starts = segmentStarts(line.segments)
   const segIndex = res.done ? -1 : Math.max(0, starts.findLastIndex((s) => s <= res.okUpTo))
   const seg = segIndex >= 0 ? line.segments[segIndex] : null
-  const strip = (s: string) => significantChars(s, strict, skip).join('')
-  const mistake = res.wrongAt !== undefined ? explainMistake(lang, strip(line.src), strip(committed)) : null
-
-  // 지금 칠 조각의 안내
   const inSeg = seg ? res.okUpTo - starts[segIndex] : 0
-  // 문장 강조는 조합 중인 가나도 따라간다(확정 전에도 어디까지 쳤는지 보이게)
-  const shownUpTo = res.wrongAt === undefined ? res.okUpTo + composingAhead(line.src, res.okUpTo, composing) : res.okUpTo
-  const placed = settings.show.pairs === false ? [] : placePairs(line.src, pairs[line.id] ?? [])
-  const pair = res.done ? null : currentPair(placed, res.okUpTo)
-  const pairKo = pair && line.ko ? koRange(line.ko, pair.ko) : null
-  const segComposing = seg && seg.text === seg.reading ? seg.text.slice(0, inSeg) + composing : composing
-  const guideSeg = seg && seg.text !== seg.reading ? remainingSeg(seg, [...seg.text.slice(0, inSeg)].length) : seg
-  const baseGuide = guideSeg && guideSeg.confident && layout.verified ? guideFor(layout, guideSeg, segComposing) : null
-  // PC 병음·주음은 키가 하나로 정해져 있어, 누른 키 자리로 따라가는 쪽이 입력기 표시보다 정확하다
-  const byKeys = baseGuide && device === 'pc' && (lang === 'zh' || lang === 'tw') && composing && pressed.length ? guideByKeys(baseGuide.steps, pressed) : null
-  const guide = baseGuide && byKeys ? { ...baseGuide, ...byKeys } : baseGuide
+  /** 지금 조합 중인 글자(한국어는 입력칸의 마지막 글자, 그 밖은 입력기가 알려 준 글자) */
+  const pendingText = ko ? ko.pending : composing
+  const shownUpTo = res.wrongAt === undefined && !ko ? res.okUpTo + composingAhead(line.src, res.okUpTo, composing) : res.okUpTo
+  const wrongText = (() => {
+    if (res.wrongAt === undefined) return ''
+    if (res.wrongAt >= line.src.length) return t.extraTyped
+    // 한국어 화면에서 외국어를 칠 때는 왜 틀렸는지(입력기가 꺼짐, 작은 っ 등)까지 짚어 준다
+    if (ui === 'ko' && rich && rich !== 'ko') {
+      const strip = (s: string) => significantChars(s, strict, skip).join('')
+      const why = explainMistake(rich, strip(line.src), strip(committed))
+      return why ? `${why.replace(/[.!?]$/, '')}. ${t.fixAndRetry}` : t.fixAndRetry
+    }
+    const typed = [...committed].pop() ?? ''
+    return lang === 'ko' && /[a-z]/i.test(typed) && isHangul(line.src[res.wrongAt] ?? '') ? t.switchToKorean : t.fixAndRetry
+  })()
+
+  // ── 누를 키 안내 ──────────────────────────────
+  const plainSeg = !!seg && seg.text === (seg.reading ?? seg.text)
+  const segComposing = seg && plainSeg ? seg.text.slice(0, inSeg) + pendingText : composing
+  const guideSeg = seg && !plainSeg ? remainingSeg(seg, [...seg.text.slice(0, inSeg)].length) : seg
+  // 확정하지 않고 뒤 낱말까지 이어 쳐도, 변환(Space)·확정(Enter)을 누를 때도 끊기지 않게 따라간다
+  const guide =
+    layout && layout.verified && guideSeg && !res.done
+      ? guideFlow(layout, [guideSeg, ...line.segments.slice(segIndex + 1)], segComposing, { raw: composing, rest: line.src.slice(res.okUpTo), pressed })
+      : null
   const nextStep = guide?.steps[guide.nextIndex]
+  const guideAt = guide ? `${guide.seg.text}:${guide.nextIndex}` : ''
+  // 키 조각이 길면 지금 누를 키가 가운데 오게
+  useEffect(() => {
+    const el = keysRef.current
+    const cur = el?.querySelector<HTMLElement>('[data-state="now"]')
+    if (el && cur) el.scrollLeft = Math.max(0, cur.offsetLeft - el.clientWidth / 2)
+  }, [guideAt, idx])
 
-  const idle = now - lastInputAt >= 2000
-  const fading = seg ? (hintMem[seg.reading ?? seg.text]?.level ?? 'full') : 'full'
-  const level: HintLevel = !settings.hintFading ? settings.hintMode : idle || mistake ? 'full' : fading
+  // ── 기록: 타수(1분에 누른 키)와 정확도 ─────────
+  const keysOf = useMemo(
+    () =>
+      Object.fromEntries(
+        material.lines.map((l) => [
+          l.id,
+          l.segments.reduce((n, g) => {
+            const steps = layout ? keySteps(layout, g) : null
+            return n + (steps?.confident && steps.steps.length ? steps.steps.length : [...g.text].length)
+          }, 0),
+        ]),
+      ),
+    [material, layout],
+  )
+  const stats = sessionStats(results, keysOf)
+  const doneMs = results.reduce((a, r) => a + r.ms, 0)
+  const liveMs = !lineDone && recorder.startedAt ? Math.max(0, now - recorder.startedAt) : 0
+  const liveKeys = !lineDone && line.src.length ? keysOf[line.id] * (res.okUpTo / line.src.length) : 0
+  const speedNow = liveMs > 1500 ? perMinute(results.filter((r) => r.lineId !== line.id).reduce((a, r) => a + keysOf[r.lineId], 0) + liveKeys, results.filter((r) => r.lineId !== line.id).reduce((a, r) => a + r.ms, 0) + liveMs) : stats.cpm
 
-  /** 단어(또는 줄 전체)를 담고, 그 줄을 복습에 넣는다. 다시 누르면 뺀다. */
-  async function toggleWord(text: string, reading: string | undefined, wholeLine: boolean, meaning?: string) {
-    const id = wholeLine ? `${material.id}|${line.id}` : `${material.lang}:${text}`
-    const exists = words.find((w) => w.id === id)
-    if (exists) {
-      await store.deleteWord(id)
-      setWords((ws) => ws.filter((w) => w.id !== id))
-    } else {
-      const w: Word = {
-        id, lang: material.lang, text, ...(reading && reading !== text ? { reading } : {}),
-        // 낱말 짝에서 뜻을 찾아 함께 담는다(단어 복습의 뜻 고르기에 쓴다)
-        ...(() => {
-          const m = meaning ?? (wholeLine ? undefined : placed.find((p) => p.src === text || p.src.includes(text) || text.includes(p.src))?.ko)
-          return m ? { meaning: m } : {}
-        })(),
-        from: refOf(), wholeLine, savedAt: Date.now(),
-        example: { src: line.src, ...(line.ko ? { ko: line.ko } : {}), segments: line.segments },
-      }
-      await store.saveWord(w)
-      await addReview()
-      setWords((ws) => [...ws, w])
-    }
-    inputRef.current?.focus({ preventScroll: true })
-  }
-
-  /** 이 줄이 원래 어느 재료의 몇째 줄인가(복습 재료의 줄은 원래 위치를 id 에 담고 있다) */
-  function refOf() {
-    if (isReview) {
-      const [materialId, lineId] = line.id.split('|')
-      return { materialId, lineId }
-    }
-    return { materialId: material.id, lineId: line.id }
-  }
-
-  async function addReview() {
-    const ref = refOf()
-    const existing = (await store.listReview()).find((r) => r.id === reviewId(ref))
-    if (!existing) await store.saveReview(newReviewItem(ref, Date.now()))
-  }
-
-  function persist(nextIdx: number, nextResults: LineResult[]) {
-    void store.saveProgress({
-      materialId: material.id,
-      lineIndex: nextIdx,
-      results: nextResults,
-      activeMs: clock.current.activeMs,
-      friend: settings.friend,
-      updatedAt: Date.now(),
-      ...(prevAvgMs !== undefined ? { prevAvgMs } : {}),
-    })
-  }
-
-  const charsOf = useMemo(() => Object.fromEntries(material.lines.map((l) => [l.id, significantChars(l.src, strict, skip).length])), [material, strict, skip])
-  function finishLine(t: number) {
-    const r = recorder.result(line.id, t)
+  function finishLine(at: number) {
+    if (doneRef.current) return
+    doneRef.current = true
+    const r = recorder.result(line.id, at)
     const nextResults = [...results.filter((x) => x.lineId !== line.id), r]
-    const before = results.find((x) => x.lineId === line.id)
     setResults(nextResults)
     setLineDone(true)
-    // 친 글자와 소리를 잇도록 맞힌 줄을 한 번 더 들려주고, 다 들으면 다음 줄로(그 사이 Enter 를 누르면 바로)
+    persist(idx + 1, nextResults)
+    // 공부법에 따라: 그 줄을 한 번 더 듣고 넘어가거나(echo), 바로 다음 줄로. 그 사이 Enter 를 누르면 바로 넘어간다
     const doneAt = idx
     void (async () => {
-      if (settings.listenAfter) await listen()
-      // 노래는 흐름이 끊기지 않게 Enter 없이 다음 소절로 넘어간다(그 사이 Esc 로 다시 들을 수 있다)
-      const song = !!material.youtubeId && material.source === 'lyrics'
-      if (!settings.autoAdvance && !song) return
-      await new Promise((r) => setTimeout(r, song ? 400 : settings.listenAfter ? 600 : 900))
-      if (idxRef.current === doneAt) goTo(doneAt + 1)
+      if (mode === 'echo') await listen()
+      else await wait(450)
+      if (idxRef.current === doneAt && phaseRef.current === 'type' && doneRef.current) goTo(doneAt + 1)
     })()
-    persist(idx + 1, nextResults)
-    // 복습: 이 줄의 일정을 다시 잡는다. 일반 연습: 틀린 줄은 복습에 넣는다.
-    if (isReview)
-      void store.listReview().then((list) => {
-        const item = list.find((x) => x.id === line.id)
-        if (item) void store.saveReview(schedule(item, r.mistakes === 0, t))
-      })
-    else if (r.mistakes > 0) void addReview()
-    // 효과 기록: 기본 연습 세트를 끝낼 때마다 한 줄 평균 시간과 정확도
-    if (material.kind === 'starter' && idx + 1 >= material.lines.length)
-      void store.addStat({
-        id: `${material.id}:${t}`,
-        lang: material.lang,
-        day: dayKey(t),
-        avgMs: avgLineMs(nextResults),
-        accuracy: nextResults.reduce((a, x) => a + x.firstTryAccuracy, 0) / nextResults.length,
-      })
+  }
 
-    streak.current = r.mistakes === 0 ? streak.current + 1 : 0
-    setCombo(streak.current)
-    if (settings.sfx !== false) playSfx('line')
-    // 마지막 줄: 이번 기록을 남기고(완료 화면·다음 경주에 쓴다) 최고 기록이면 알린다
-    if (idx + 1 >= material.lines.length && material.lines.every((l) => nextResults.some((x) => x.lineId === l.id))) {
-      const st = sessionStats(nextResults, charsOf)
-      const lineMs = material.lines.map((l) => nextResults.find((x) => x.lineId === l.id)!.ms)
-      void saveRun(store, material.lang, material.id, { cpm: st.cpm, accuracy: st.accuracy, lineMs, at: t }).then(async (rec) => {
-        await store.setMeta('lastRun', { materialId: material.id, cpm: st.cpm, accuracy: st.accuracy, at: t, ...rec })
-        if (rec.materialRecord && rec.prevMaterial && settings.sfx !== false) playSfx('record')
-      })
-    }
-
-    // 친구 반응: 5분 단계가 바뀌었으면 그것만, 아니면 연속·다시 맞힘·가끔 한마디
-    const stage = stageOf(clock.current.activeMs)
-    if (stage > shownStage.current) {
-      shownStage.current = stage
-      const s = STAGE_LINES[settings.friend][stage]
-      say(stage === 6 ? 'rest' : stage === 12 ? 'sixty' : 'step', { text: s.line, action: s.pose })
+  /** 입력칸의 글을 채점한다. stillComposing: 입력기가 아직 글자를 조합하는 중(한국어의 마지막 글자) */
+  function commit(v: string, stillComposing: boolean) {
+    if (doneRef.current) return
+    const at = Date.now()
+    setCommitted(v)
+    if (lang === 'ko') {
+      const r = judgeKo(line.src, v, { strict, skip })
+      recorder.onCommit(r.settled, at)
+      // 마지막 글자를 조합하는 중에 줄을 바꾸면 그 글자가 다음 줄로 딸려 갈 수 있어, 조합이 끝난 뒤에 넘어간다
+      if (r.done && !stillComposing) finishLine(at)
       return
     }
-    linesSinceChat.current++
-    if (streak.current > 0 && streak.current % 3 === 0) say('streak')
-    else if (before && before.mistakes > 0 && r.mistakes === 0) say('comeback')
-    else if (linesSinceChat.current >= 5) {
-      linesSinceChat.current = 0
-      say('line')
-    }
+    recorder.onCommit(v, at)
+    if (judge(line.src, v, { strict, skip }).done) finishLine(at)
   }
 
-  function commit(v: string) {
-    if (lineDone) return
-    const t = Date.now()
-    clock.current = clockEvent(clock.current, t, 'input')
-    setActiveMs(clock.current.activeMs)
-    setLastInputAt(t)
-    setCommitted(v)
-    recorder.onCommit(v, t)
-    const r = judge(line.src, v, { strict, skip })
-    if (settings.sfx !== false && !r.done) {
-      const before = judge(line.src, committed, { strict, skip })
-      if (r.wrongAt !== undefined && before.wrongAt === undefined) playSfx('wrong')
-      else if (r.wrongAt === undefined && r.okUpTo > before.okUpTo) playSfx('key')
-    }
-
-    // 안내 줄이기: 새로 지나간 조각은 맞음, 틀린 자리가 있는 조각은 틀림
-    if (seg) {
-      const key = seg.reading ?? seg.text
-      const segEnd = starts[segIndex] + seg.text.length
-      if (r.wrongAt !== undefined && r.wrongAt < segEnd) setHintMem((m) => nextHintLevel(m, key, false, 0).mem)
-      else if (r.okUpTo >= segEnd) setHintMem((m) => nextHintLevel(m, key, true, t - lastInputAt).mem)
-    }
-    if (r.wrongAt !== undefined && recorder.mistakes >= 2 && !oopsSaid.current) {
-      oopsSaid.current = true
-      say('oops')
-    }
-    if (r.done) finishLine(t)
-  }
-
-  const onChange = (e: ChangeEvent<HTMLInputElement>) => {
-    setValue(e.target.value)
-    if (!composingRef.current && !(e.nativeEvent as InputEvent).isComposing) commit(e.target.value)
+  const onChange = (e: ChangeEvent<HTMLTextAreaElement>) => {
+    const v = e.target.value.replace(/[\r\n]+/g, '')
+    setValue(v)
+    const isComposing = composingRef.current || (e.nativeEvent as InputEvent).isComposing
+    if (lang === 'ko') commit(v, isComposing)
+    else if (!isComposing) commit(v, false)
   }
   const onCompositionStart = () => {
     composingRef.current = true
   }
-  const onCompositionUpdate = (e: CompositionEvent<HTMLInputElement>) => {
+  const onCompositionUpdate = (e: CompositionEvent<HTMLTextAreaElement>) => {
     setComposing(e.data)
-    setLastInputAt(Date.now())
     autoKeyboard(e.data)
   }
-  /** 입력기가 보내는 글자로 실제 자판을 알아보고 맞춘다(주음↔병음, 로마자↔플릭 등) */
+  const onCompositionEnd = (e: CompositionEvent<HTMLTextAreaElement>) => {
+    composingRef.current = false
+    setComposing('')
+    setPressed([])
+    commit(e.currentTarget.value.replace(/[\r\n]+/g, ''), false)
+  }
+  /** 입력기가 보내는 글자로 실제 자판을 알아보고 맞춘다(주음↔병음, 로마자↔플릭 등). 한국어 화면에서 외국어를 칠 때만 */
   function autoKeyboard(data: string) {
-    if (keyboardTrouble(lang, { key: '', composing: data }) === 'korean-ime') {
-      setKbNote(TROUBLE_TEXT['korean-ime'](lang, device))
+    if (!rich || rich === 'ko' || ui !== 'ko') return
+    if (keyboardTrouble(rich, { key: '', composing: data }) === 'korean-ime') {
+      setKbNote(TROUBLE_TEXT['korean-ime'](rich, device))
       return
     }
-    const id = layoutFromComposition(lang, device, data)
-    if (id && id !== layoutId && layoutsFor(lang, device).some((l) => l.id === id)) {
-      setSettings({ layout: { ...settings.layout, [lang]: id } })
-      setKbNote(`치는 모양을 보고 키보드를 '${LAYOUT_LABEL[id].name}'(으)로 맞췄어요.`)
+    const id = layoutFromComposition(rich, device, data)
+    if (id && id !== layoutId && layoutsFor(rich, device).some((l) => l.id === id)) {
+      setSettings({ layout: { ...settings.layout, [rich]: id } })
+      setKbNote(`치는 모양을 보고 자판을 '${LAYOUT_LABEL[id].name}'(으)로 맞췄어요.`)
     } else if (kbNote && !/맞췄어요/.test(kbNote)) setKbNote('')
   }
-  const onKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+  const onKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing || e.key === 'Process') {
       if (e.code === 'Backspace') setPressed((p) => p.slice(0, -1))
       else {
@@ -543,8 +410,10 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
       }
       return
     }
+    // 줄바꿈은 넣지 않는다(다음 줄로 가기는 아래 단축키가 맡는다)
+    if (e.key === 'Enter') e.preventDefault()
     if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return
-    // 몽골어(PC): 몽골어 자판을 깔지 않았어도(영문·러시아 자판이어도) 자판 그림 자리대로 누르면 그 몽골 글자가 들어간다
+    // 몽골어(PC): 몽골어 자판을 깔지 않았어도 자판 그림 자리대로 누르면 그 몽골 글자가 들어간다
     if (lang === 'mn' && device === 'pc') {
       const id = keyIdOfCode(e.code)
       const ch = id ? mnPcChar(id, e.shiftKey) : null
@@ -552,76 +421,187 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
         e.preventDefault()
         const el = e.currentTarget
         const from = el.selectionStart ?? el.value.length
-        const to = el.selectionEnd ?? from
-        const v = el.value.slice(0, from) + ch + el.value.slice(to)
+        const end = el.selectionEnd ?? from
+        const v = el.value.slice(0, from) + ch + el.value.slice(end)
         el.value = v // 아주 빠르게 이어 눌러도 다음 키가 바뀐 값을 보게
         setValue(v)
-        commit(v)
+        commit(v, false)
         requestAnimationFrame(() => el.setSelectionRange(from + ch.length, from + ch.length))
         if (kbNote) setKbNote('')
         return
       }
     }
-    const t = keyboardTrouble(lang, { key: e.key, code: e.code }, [...line.src.slice(res.okUpTo)][0])
-    if (t) setKbNote(TROUBLE_TEXT[t](lang, device))
+    if (!rich || rich === 'ko' || ui !== 'ko') return
+    const trouble = keyboardTrouble(rich, { key: e.key, code: e.code }, [...line.src.slice(res.okUpTo)][0])
+    if (trouble) setKbNote(TROUBLE_TEXT[trouble](rich, device))
     else if (kbNote && !/맞췄어요/.test(kbNote)) setKbNote('')
   }
-  const onCompositionEnd = (e: CompositionEvent<HTMLInputElement>) => {
-    composingRef.current = false
-    setComposing('')
-    setPressed([])
-    commit(e.currentTarget.value)
-  }
 
-  const goTo = useCallback(
-    (n: number) => {
-      if (n >= material.lines.length) {
-        location.hash = href({ name: 'done', materialId: material.id })
-        return
-      }
-      setIdx(Math.max(0, n))
-    },
-    [material],
-  )
-
-  // 단축키(PC): Enter 다음 줄, Esc 다시 듣기(입력기 조합 중이면 조합 취소로 둔다), Ctrl+←/→ 이전·다음 줄
+  // 단축키: Enter 다음 줄(다 친 뒤), Esc 다시 듣기, Ctrl+←/→ 이전·다음 줄
   useEffect(() => {
+    if (phase !== 'type') return
     const onKey = (e: KeyboardEvent) => {
       if (e.isComposing) return
       if (e.key === 'Enter' && lineDone) {
         e.preventDefault()
         goTo(idx + 1)
-      } else if (e.key === 'Escape' && !sheetOpen && !wordsOpen) {
+      } else if (e.key === 'Escape') {
         e.preventDefault()
-        void listen()
+        if (word) setWord(null)
+        else void listen()
       } else if (e.ctrlKey && e.key === 'ArrowLeft') goTo(idx - 1)
       else if (e.ctrlKey && e.key === 'ArrowRight') goTo(idx + 1)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [lineDone, idx, goTo, listen, sheetOpen, wordsOpen])
+  }, [phase, lineDone, idx, goTo, listen, word])
 
-  /** 유튜브 재료: 연습하다가 영상을 저장(유튜브 탭의 '저장한 영상'에 모인다) */
-  async function toggleVideo() {
-    const videoId = material.youtubeId!
-    const id = `${material.lang}:${videoId}`
-    if (videoSaved) await store.deleteSaved(id)
-    else
-      await store.saveVideo({ id, lang: material.lang, videoId, title: material.title, channel: '', thumbnail: `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`, durationSec: 0, savedAt: Date.now() })
-    setVideoSaved(!videoSaved)
+  /** 낱말을 누르면 뜻을 찾아 보여 준다 */
+  function openWord(g: Segment, at: number) {
+    // 같은 낱말을 다시 누르면 닫는다
+    if (word?.at === at) return setWord(null)
+    const reading = rubyOf(lang, g)
+    setWord({ at, text: g.text, ...(reading ? { reading } : {}), meaning: undefined })
+    void wordMeaning({ target: lang, to, word: g.text, line }).then((meaning) => setWord((w) => (w && w.at === at && w.text === g.text ? { ...w, meaning } : w)))
   }
 
-  const lineSaved = words.some((w) => w.id === `${material.id}|${line.id}`)
-  const progressText = `${Math.min(idx + 1, material.lines.length)} / ${material.lines.length}줄`
-  const stage = stageOf(activeMs)
-  const prev = material.lines[idx - 1]
+  function start(from: number) {
+    if (from === 0) {
+      setResults([])
+      persist(0, [])
+    }
+    setIdx(from)
+    setRound((r) => r + 1)
+    setWatchIdx(-1)
+    if (mode === 'whole') {
+      setPhase('watch')
+      player.current?.playFrom((material.lines[0].start ?? 0) + offset)
+    } else setPhase('type')
+  }
+  function openSetup() {
+    player.current?.pause()
+    stopSpeaking()
+    setPhase('setup')
+  }
+  function nudge(by: number) {
+    const next = Math.round((offset + by) * 10) / 10
+    setOffset(next)
+    void store.saveMaterial({ ...material, timeOffset: next })
+  }
+
+  // ── 그리기 ────────────────────────────────────
+  const toggles = (
+    <div className="opts" role="group" aria-label={t.options}>
+      {(
+        [
+          ['meaning', t.optMeaning, material.lines.some((l) => l.ko)],
+          ['reading', t.optReading, !!rich && rich !== 'en'],
+          ['keys', t.optKeys, !!layout],
+        ] as const
+      )
+        .filter(([, , usable]) => usable)
+        .map(([key, label]) => (
+          <button key={key} type="button" className="chip" aria-pressed={settings.show[key]} onClick={() => setSettings({ show: { ...settings.show, [key]: !settings.show[key] } })}>
+            {label}
+          </button>
+        ))}
+      <button type="button" className="chip" aria-pressed={settings.easyGrading} onClick={() => setSettings({ easyGrading: !settings.easyGrading })}>
+        {t.optEasy}
+      </button>
+      <button type="button" className="chip" aria-pressed={settings.rate === 0.75} onClick={() => setSettings({ rate: settings.rate === 1 ? 0.75 : 1 })}>
+        {t.optSlow}
+      </button>
+    </div>
+  )
+
+  const keyboardPick = kbLang && layoutId && layoutsFor(kbLang, device).length > 1 && settings.show.keys && (
+    <label className="kbd-pick">
+      <span>{t.keyboard}</span>
+      <select value={layoutId} onChange={(e) => setSettings({ layout: { ...settings.layout, [kbLang]: e.target.value as LayoutId } })}>
+        {layoutsFor(kbLang, device).map((l) => (
+          <option key={l.id} value={l.id}>
+            {LAYOUT_LABEL[l.id].name}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+
+  const setup = (
+    <section className="setup" aria-label={t.modeQuestion}>
+      <h1 lang={htmlLang}>{material.title}</h1>
+      <h2>{t.modeQuestion}</h2>
+      <div className="modes" role="radiogroup" aria-label={t.modeQuestion}>
+        {STUDY_MODES.map((m, i) => (
+          <button key={m} type="button" role="radio" aria-checked={mode === m} className="mode" onClick={() => setSettings({ mode: m })}>
+            <span className="mode-no" aria-hidden="true">
+              {i + 1}
+            </span>
+            <b>{t.modes[m].name}</b>
+            <span className="mode-desc">{t.modes[m].desc}</span>
+          </button>
+        ))}
+      </div>
+      <h2>{t.options}</h2>
+      {toggles}
+      {keyboardPick}
+      <div className="setup-go">
+        {idx > 0 && idx < total ? (
+          <>
+            <button type="button" className="btn btn-primary" onClick={() => start(idx)}>
+              ▶ {t.resumeFrom(idx + 1)}
+            </button>
+            <button type="button" className="btn" onClick={() => start(0)}>
+              {t.restart}
+            </button>
+          </>
+        ) : (
+          <button type="button" className="btn btn-primary" onClick={() => start(0)}>
+            ▶ {t.start}
+          </button>
+        )}
+      </div>
+    </section>
+  )
+
+  const watch = (
+    <section className="watch" aria-label={t.modes.whole.name}>
+      <p className="watch-lead">{t.watchLead}</p>
+      <div className="watch-go">
+        <button type="button" className="btn" onClick={() => player.current?.playFrom((material.lines[0].start ?? 0) + offset)}>
+          ▶ {t.watchPlay}
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => {
+            player.current?.pause()
+            setRound((r) => r + 1)
+            setPhase('type')
+          }}
+        >
+          {t.watchDone}
+        </button>
+      </div>
+      <ol className="watch-list" ref={watchRef}>
+        {material.lines.map((l, i) => (
+          <li key={l.id} data-now={i === watchIdx || undefined}>
+            <button type="button" onClick={() => l.start !== undefined && player.current?.playFrom(l.start + offset)}>
+              <span lang={htmlLang}>{l.src}</span>
+              {settings.show.meaning && l.ko && <small lang={toHtmlLang}>{l.ko}</small>}
+            </button>
+          </li>
+        ))}
+      </ol>
+    </section>
+  )
 
   function renderSeg(g: Segment, si: number) {
     const chars = [...g.text].map((ch, ci) => {
       const at = starts[si] + ci
-      const state = res.done || at < res.okUpTo ? 'done' : at === res.wrongAt ? 'wrong' : at < shownUpTo ? 'typing' : at === shownUpTo ? 'now' : 'rest'
+      const state = res.done || at < res.okUpTo ? 'done' : at === res.wrongAt ? 'wrong' : at < shownUpTo ? 'done' : at === shownUpTo ? 'now' : 'rest'
       return (
-        <span key={ci} className={`ch ch-${state}`} data-wrong={state === 'wrong' || undefined} data-pair={(pair && at >= pair.start && at < pair.end) || undefined}>
+        <span key={ci} className={`ch ch-${state}`}>
           {ch}
         </span>
       )
@@ -636,14 +616,8 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
       chars
     )
     return g.isWord ? (
-      <button
-        key={si}
-        type="button"
-        className="word"
-        data-saved={savedText.has(g.text) || undefined}
-        aria-label={`${g.text} ${savedText.has(g.text) ? '단어장에서 빼기' : '단어장에 담기'}`}
-        onClick={() => void toggleWord(g.text, g.reading, false)}
-      >
+      // 눌러도 입력칸에서 손이 떠나지 않게(휴대폰 키보드가 내려가지 않게) 포커스는 옮기지 않는다
+      <button key={si} type="button" className="word" aria-pressed={word?.at === si} onMouseDown={(e) => e.preventDefault()} onClick={() => openWord(g, si)}>
         {body}
       </button>
     ) : (
@@ -651,441 +625,301 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
     )
   }
 
-  const sentence = (
-    <div className="sentence" lang={htmlLang}>
-      {settings.show.src && (
-        <p className="sentence-src">
-          {/* 문장마다 묶어 문장 가운데서 줄이 바뀌지 않게 한다 */}
-          {sentenceGroups(line.segments).map((group, gi) =>
-            group === ' ' ? (
-              ' '
-            ) : (
-              <span key={gi} className="sent">
-                {group.map((si) => renderSeg(line.segments[si], si))}
-              </span>
-            ),
-          )}
-        </p>
-      )}
-      {settings.show.ko && line.ko && (
-        <p className="sentence-ko" lang="ko">
-          {pairKo ? (
-            <>
-              {line.ko.slice(0, pairKo[0])}
-              <mark className="ko-pair">{line.ko.slice(pairKo[0], pairKo[1])}</mark>
-              {line.ko.slice(pairKo[1])}
-            </>
-          ) : (
-            <Sentences text={line.ko} />
-          )}
-        </p>
-      )}
-      {pair && settings.show.src && (
-        <p className="pair-chip">
-          <b lang={htmlLang}>{pair.src}</b>
-          <span aria-hidden="true">=</span>
-          <span lang="ko">{pair.ko}</span>
-          <button type="button" className="pair-save" aria-pressed={savedText.has(pair.src)} onClick={() => void toggleWord(pair.src, line.segments.find((g) => g.text === pair.src)?.reading, false, pair.ko)}>
-            {savedText.has(pair.src) ? '★ 담음' : '☆ 담기'}
-          </button>
-        </p>
-      )}
-    </div>
-  )
-
-  const input = (
-    <div className="type-row">
-      <input
-        ref={inputRef}
-        className="type-input"
-        aria-label="여기에 쳐 보세요"
-        lang={htmlLang}
-        value={value}
-        onChange={onChange}
-        onCompositionStart={onCompositionStart}
-        onCompositionUpdate={onCompositionUpdate}
-        onCompositionEnd={onCompositionEnd}
-        onKeyDown={onKeyDown}
-        onFocus={(e) => {
-          setInputFocused(true)
-          const el = e.currentTarget
-          // 휴대폰 키보드가 다 올라온 뒤 입력칸을 보이는 화면 맨 아래에 맞춘다(그 위로 안내 줄·문장이 보이게)
-          setTimeout(() => el.scrollIntoView?.({ block: device === 'mobile' ? 'end' : 'nearest' }), device === 'mobile' ? 350 : 0)
-        }}
-        onBlur={() => {
-          setInputFocused(false)
-          setInputTapped(false)
-        }}
-        onPointerDown={() => setInputTapped(true)}
-        autoComplete="off"
-        autoCorrect="off"
-        autoCapitalize="off"
-        spellCheck={false}
-        enterKeyHint="next"
-        readOnly={lineDone}
-      />
-      {device === 'mobile' && kbUp && (
-        <button type="button" className="btn btn-sub listen-btn" aria-label="다시 듣기" onMouseDown={(e) => e.preventDefault()} onClick={() => void listen()}>
-          ▶
-        </button>
-      )}
-      {device === 'mobile' && !kbUp && (
-        <button type="button" className="btn btn-sub layout-btn" onClick={() => setSheetOpen(true)}>
-          {LAYOUT_LABEL[layoutId].name} ▾
-        </button>
-      )}
-    </div>
-  )
-
-  const kbNotice = kbNote ? (
-    <p className="kb-note" role="status">
-      <span className="kb-note-text">
-        <Sentences text={kbNote} />
-      </span>
-      <button type="button" className="kb-note-x" aria-label="알림 닫기" onClick={() => setKbNote('')}>
-        ×
-      </button>
-    </p>
-  ) : null
-
-  // 계기판: 시간·속도(자/분)·정확도·콤보, 친구가 달리는 진행 막대
-  const stats = sessionStats(results, charsOf)
-  const startedAt = recorder.startedAt
-  const liveCpm = !lineDone && startedAt && res.okUpTo > 0 ? perMinute(significantChars(line.src.slice(0, res.okUpTo), strict, skip).length, Math.max(1000, now - startedAt)) : null
-  // 지난 나: 이번에 친 줄들의 시간 + 지금 줄에서 흐른 시간만큼 지난 기록이 어디까지 갔는지
-  const elapsed = results.reduce((a, r) => a + r.ms, 0) + (!lineDone && startedAt ? now - startedAt : 0)
-  const ghostLeft = ghost && elapsed > 0 ? (Math.min(ghostProgress(ghost.lineMs, elapsed), material.lines.length) / material.lines.length) * 100 : null
-  const myLeft = (Math.min(idx + (lineDone ? 1 : Math.min(1, res.okUpTo / Math.max(1, line.src.length))), material.lines.length) / material.lines.length) * 100
-  const hud = (
-    <div className="study-hud" role="group" aria-label="기록">
-      <div className="hud-stats">
-        <span className="hud-stat">
-          <small>시간</small>
-          <b>{minutesSeconds(activeMs)}</b>
-        </span>
-        <span className="hud-stat" title="1분에 치는 글자 수(띄어쓰기·문장부호 포함)">
-          <small>속도</small>
-          <b>
-            {liveCpm ?? stats.cpm}
-            <em>자/분</em>
-          </b>
-        </span>
-        <span className="hud-stat">
-          <small>정확도</small>
-          <b>
-            {stats.accuracy}
-            <em>%</em>
-          </b>
-        </span>
-        <span className="hud-stat" data-hot={combo >= 3 || undefined}>
-          <small>콤보</small>
-          <b>{combo > 0 ? `🔥 ${combo}` : '-'}</b>
-        </span>
-        <button
-          type="button"
-          className="hud-sound"
-          aria-pressed={settings.sfx !== false}
-          aria-label={settings.sfx !== false ? '효과음 끄기' : '효과음 켜기'}
-          onClick={() => setSettings({ sfx: settings.sfx === false })}
-        >
-          {settings.sfx !== false ? '🔊' : '🔇'}
+  const dict = word ? dictionaryUrl(lang, to, word.text) : null
+  const wordCard = word && (
+    <div className="word-card" role="status">
+      <div className="word-head">
+        <b lang={htmlLang}>{lookupForm(lang, word.text)}</b>
+        {word.reading && <span lang={htmlLang}>{word.reading}</span>}
+        <button type="button" className="word-x" aria-label={t.close} onMouseDown={(e) => e.preventDefault()} onClick={() => setWord(null)}>
+          ×
         </button>
       </div>
-      <div className="hud-track" aria-hidden="true">
-        <span className="hud-fill" style={{ width: `${myLeft}%` }} />
-        {ghostLeft !== null && (
-          <span className="hud-ghost" style={{ left: `${ghostLeft}%` }} title="지난 내 최고 기록">
-            <FriendImage friend={settings.friend} stage={stage} size={22} />
+      <p className="word-meaning" lang={toHtmlLang}>
+        {word.meaning === undefined ? t.lookingUp : (word.meaning ?? t.noMeaning)}
+      </p>
+      <div className="word-actions">
+        <button type="button" className="btn btn-small" onMouseDown={(e) => e.preventDefault()} onClick={() => void speak(lookupForm(lang, word.text), { lang, voice: 'female', rate: 1 })}>
+          ♪ {t.hear}
+        </button>
+        {dict && (
+          <a className="btn btn-small" href={dict} target="_blank" rel="noopener noreferrer">
+            {t.dictionary} ↗
+          </a>
+        )}
+      </div>
+    </div>
+  )
+
+  const guideOn = settings.show.keys && !!layout && !!guide && !lineDone
+  const guideRuby = guide ? rubyOf(lang, guide.seg) : undefined
+  const keyChips = guideOn && guide && layout && (
+    <div className="keys" ref={keysRef} data-off={!guide.matches || undefined}>
+      <span className="keys-tag">{t.nextKey}</span>
+      <span className="keys-word" lang={htmlLang}>
+        {guide.seg.text.trim() || '␣'}
+        {guideRuby && <small>{guideRuby}</small>}
+      </span>
+      <span className="keys-list" aria-hidden="true">
+        {guide.steps.map((s, i) => {
+          const c = chipOf(layout, s)
+          const note = isTailStep(s) ? (s.text === '확정' ? t.thenConfirm : t.thenConvert) : c.sub
+          return (
+            <span key={i} className="key-chip" data-state={i < guide.nextIndex ? 'done' : i === guide.nextIndex ? 'now' : 'rest'} data-tail={isTailStep(s) || undefined}>
+              {c.label}
+              {note && <small>{note}</small>}
+            </span>
+          )
+        })}
+        {guide.pick && (
+          <span className="key-chip" data-tail data-state={guide.nextIndex >= guide.steps.length ? 'now' : 'rest'}>
+            {t.thenPick(guide.pick)}
           </span>
         )}
-        <span className="hud-runner" style={{ left: `${myLeft}%` }}>
-          <FriendImage friend={settings.friend} stage={stage} size={28} />
-        </span>
-      </div>
-      {ghost && (
-        <p className="hud-race" data-ahead={(ghostLeft !== null && myLeft >= ghostLeft) || undefined}>
-          {ghostLeft === null ? `흐린 친구는 지난 나(${ghost.cpm}자/분)예요. 이겨 봐요!` : myLeft >= ghostLeft ? '지난 나보다 앞서는 중!' : '지난 나를 따라잡아 봐요'}
-        </p>
-      )}
+      </span>
     </div>
   )
-
-  /** 문장 하나 듣기: 영상이면 그 구간, 아니면 목소리 */
-  function sayLine(l: (typeof material.lines)[number]) {
-    if (material.youtubeId && l.start !== undefined && player.current) void player.current.playSegment(l.start + offset, (l.end ?? l.start + 5) + offset, settings.rate)
-    else void speak(l.src, { lang: material.lang, voice: settings.voice[material.lang] ?? 'female', rate: settings.rate })
-  }
-  const lineList = listOpen ? (
-    <section className="line-list" aria-label="문장 목록">
-      <ol>
-        {material.lines.map((l, i) => (
-          <li key={l.id} data-current={i === idx || undefined}>
-            <button type="button" className="line-say" onClick={() => sayLine(l)} aria-label={`${i + 1}번 문장 듣기`}>
-              ▶
-            </button>
-            <button type="button" className="line-text" onClick={() => sayLine(l)}>
-              <span lang={htmlLang}>{l.src}</span>
-              {l.ko && <small lang="ko">{l.ko}</small>}
-            </button>
-            <button type="button" className="btn btn-sub line-go" onClick={() => goTo(i)} disabled={i === idx}>
-              {i === idx ? '지금' : '이 줄 치기'}
-            </button>
-          </li>
+  // 영문 자판 그림으로는 자리를 알려 줄 수 없는 글자(악센트 등)
+  const keyNote = settings.show.keys && !!layout && !rich && !lineDone && !!seg && seg.isWord && !seg.confident && <p className="keys keys-note">{t.keyVaries}</p>
+  const sheet = (
+    <section className="sheet" aria-label={material.title}>
+      {!kbUp &&
+        material.lines.slice(Math.max(0, idx - 2), idx).map((l) => (
+          <p key={l.id} className="row row-done" lang={htmlLang}>
+            {l.src}
+          </p>
         ))}
-      </ol>
+      <div className="row row-now" ref={rowRef} data-done={lineDone || undefined} data-wrong={res.wrongAt !== undefined || undefined}>
+        <button type="button" className="row-play" aria-label={t.listen} title={t.listen} onMouseDown={(e) => e.preventDefault()} onClick={() => void listen()}>
+          ▶
+        </button>
+        {keyChips}
+        {keyNote}
+        <p className="src" lang={htmlLang}>
+          {line.segments.map(renderSeg)}
+        </p>
+        <textarea
+          ref={inputRef}
+          className="typed"
+          rows={1}
+          aria-label={t.typeHere}
+          placeholder={t.typeHere}
+          lang={htmlLang}
+          value={value}
+          onChange={onChange}
+          onCompositionStart={onCompositionStart}
+          onCompositionUpdate={onCompositionUpdate}
+          onCompositionEnd={onCompositionEnd}
+          onKeyDown={onKeyDown}
+          onFocus={() => setInputFocused(true)}
+          onBlur={() => setInputFocused(false)}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          enterKeyHint="next"
+          readOnly={lineDone}
+        />
+        {settings.show.meaning && line.ko && (
+          <p className="meaning" lang={toHtmlLang}>
+            {line.ko}
+          </p>
+        )}
+        <p className="judge" aria-live="polite">
+          {lineDone ? (
+            <span className="judge-ok">
+              <Mascot mood="ping" className="mascot mascot-sm ping-pop" />
+              <b className="display">{t.ping}</b> {t.correct} <small>{t.nextHint}</small>
+            </span>
+          ) : ko?.done ? (
+            <span className="judge-ok">
+              <Mascot mood="ping" className="mascot mascot-sm ping-pop" />
+              <b className="display">{t.ping}</b> {t.correct} <small>{t.nextHint}</small>
+            </span>
+          ) : wrongText ? (
+            <span className="judge-wrong">
+              <Mascot mood="oops" className="mascot mascot-sm" />
+              {wrongText}
+            </span>
+          ) : null}
+        </p>
+        {wordCard}
+      </div>
+      {!kbUp &&
+        material.lines.slice(idx + 1, idx + 4).map((l, i) => (
+          <button key={l.id} type="button" className="row row-next" lang={htmlLang} onClick={() => goTo(idx + 1 + i)}>
+            {l.src}
+          </button>
+        ))}
     </section>
-  ) : null
-
-  const status = (
-    <div className="judge" aria-live="polite">
-      {lineDone ? (
-        <div className="judge-ok">
-          <b>✓ 맞았어요</b>
-          <button type="button" className="btn btn-primary" onClick={() => goTo(idx + 1)}>
-            {idx + 1 >= material.lines.length ? '다 쳤어요 · 결과 보기' : '다음 줄'} <span className="key-hint">Enter</span>
-          </button>
-        </div>
-      ) : mistake ? (
-        <p className="judge-wrong">✕ {mistake} 지우고 다시 쳐 보세요.</p>
-      ) : null}
-    </div>
   )
 
-  // 키 안내 한 줄(무엇을 누를지)과 자판 그림을 나눠 둔다: 휴대폰은 안내 줄을 입력칸 바로 위에, 그림은 키보드를 내렸을 때만
-  const guideLine = !seg ? null : !seg.confident ? (
-    <StatusNotice title="읽기를 확인하지 못한 줄이에요">
-      {(material.kind === 'script' ? '대본 정리 화면에서 읽기를 고치면 키 안내가 나와요. ' : '') + '타자와 채점은 그대로 돼요.'}
-    </StatusNotice>
-  ) : !layout.verified ? (
-    // 키 자리를 아직 확인하지 못한 자판: 그림 대신 무엇을 칠지(읽기·입력 순서)를 글로 알려 준다
-    <div className="guide">
-      <p className="guide-line" lang={htmlLang}>
-        <GuideParts text={guideText(layout, guideSeg ?? seg)} />
-      </p>
-      {!kbUp && <p className="guide-note">자판 그림은 기기마다 달라 아직 준비 중이에요. 위 순서대로 쳐 보세요.</p>}
-    </div>
-  ) : (
-    <div className="guide">
-      {level !== 'off' ? (
-        <p className="guide-line" lang={htmlLang}>
-          {device === 'mobile' && <span className="guide-tag">누를 키</span>}
-          <GuideParts text={guideText(layout, guideSeg ?? seg)} />
-        </p>
-      ) : (
-        <p className="guide-off"><Sentences text="안내 없이 쳐 봐요. 멈추면 다시 알려 줘요." /></p>
-      )}
+  // 자판 그림: PC 는 영상 옆·원문 위(입력기 후보 창이 가리지 않는 자리), 휴대폰은 원문 아래
+  // 한 줄을 다 친 뒤에도 그림은 그대로 둔다(사라지면 영상 자리가 바뀌어 줄마다 화면이 흔들린다)
+  const mapOn = settings.show.keys && !!layout && layout.verified && !kbUp && (guideOn || lineDone)
+  const guidePanel = mapOn && layout && (
+    <section className="guide" aria-label={t.nextKey}>
       <p className="sr-only" aria-live="polite">
-        {level !== 'off' ? stepSpeech(layout, nextStep) : ''}
+        {ui === 'ko' && guideOn ? stepSpeech(layout, nextStep) : ''}
       </p>
-    </div>
-  )
-  const showMap = !!seg && seg.confident && layout.verified && level === 'full'
-  const guideMap = !showMap ? null : (
-    <div className="guide guide-map">
-      {lang === 'mn' && device === 'pc' && (
-        <p className="guide-note">
-          <Sentences text="몽골어 자판이 없어도 돼요. 그림 자리대로 누르면 몽골 글자가 들어가요(B → м)." />
-        </p>
-      )}
-      {(device === 'pc' || (mobileMap && !kbUp)) && <KeyboardMap layout={layout} next={nextStep} then={guide?.steps[(guide?.nextIndex ?? 0) + 1]} small={device === 'mobile'} />}
-      {device === 'mobile' && !kbUp && (
-        <button type="button" className="btn btn-sub map-toggle" onClick={() => setMobileMap((v) => !v)} aria-expanded={mobileMap}>
-          {mobileMap ? '자판 그림 접기' : '자판 그림 보기'}
-        </button>
-      )}
-    </div>
-  )
-  const guidePanel = (
-    <>
-      {guideLine}
-      {guideMap}
-    </>
+      <KeyboardMap layout={layout} next={guideOn ? nextStep : undefined} then={guideOn && guide ? guide.steps[guide.nextIndex + 1] : undefined} small={device === 'mobile'} />
+    </section>
   )
 
-  // 조작은 한곳에: 입력칸 바로 아래 한 줄(PC). 키보드가 하나뿐이면 바꾸기 버튼은 두지 않는다
-  const canChangeKeyboard = layoutsFor(lang, device).length > 1
-  const toolbar = (
-    <div className="study-toolbar" role="group" aria-label="조작">
-      <div className="tb-group">
-        <button type="button" className="btn btn-sub" onClick={() => void listen()}>
-          ▶ 다시 듣기 <span className="key-hint">Esc</span>
-        </button>
-        {material.lines.length > 1 && (
-          <button type="button" className="btn btn-sub" aria-pressed={listOpen} onClick={() => setListOpen((o) => !o)}>
-            {listOpen ? '문장 목록 닫기' : `문장 목록 · 골라 듣기`}
-          </button>
-        )}
-        {/* 누르면 0.75배, 다시 누르면 보통 빠르기. 지금 상태를 글로도 보여 준다 */}
-        <button type="button" className="btn btn-sub tb-toggle" aria-pressed={settings.rate === 0.75} onClick={() => setSettings({ rate: settings.rate === 1 ? 0.75 : 1 })}>
-          {settings.rate === 0.75 ? '✓ 0.75배 켜짐' : '0.75배'}
-        </button>
-      </div>
-      <div className="tb-group">
-        <button type="button" className="btn btn-sub" disabled={idx === 0} onClick={() => goTo(idx - 1)}>
-          ← 이전 줄
-        </button>
-        <button type="button" className="btn btn-sub" onClick={() => goTo(idx + 1)}>
-          다음 줄 →
-        </button>
-        <button type="button" className="btn btn-sub" aria-pressed={lineSaved} onClick={() => void toggleWord(line.src, undefined, true)}>
-          {lineSaved ? '✓ 담은 줄' : '이 줄 담기'}
-        </button>
-      </div>
-      {material.youtubeId && material.source === 'lyrics' && (
-        <div className="tb-group tb-sync" role="group" aria-label="가사 시간 맞추기">
-          <span className="tb-note">가사 시간</span>
-          <button type="button" className="btn btn-sub" onClick={() => nudge(-0.5)} title="가사가 소리보다 늦게 나오면">
-            0.5초 앞으로
-          </button>
-          <button type="button" className="btn btn-sub" onClick={() => nudge(0.5)} title="가사가 소리보다 먼저 나오면">
-            0.5초 뒤로
-          </button>
-          {offset !== 0 && <span className="tb-note">{offset > 0 ? `+${offset}` : offset}초</span>}
-        </div>
-      )}
-      {safeLink(material.link) && (
-        <div className="tb-group">
-          <a className="btn btn-sub" href={safeLink(material.link)} target="_blank" rel="noopener noreferrer">
-            원문 기사{material.sourceName ? ` · ${material.sourceName}` : ''} ↗
-          </a>
-        </div>
-      )}
-      <div className="tb-group tb-keyboard">
-        {canChangeKeyboard ? (
-          <button type="button" className="btn btn-sub" onClick={() => setSheetOpen(true)}>
-            ⌨ {LAYOUT_LABEL[layoutId].name}
-          </button>
-        ) : (
-          <span className="tb-note">⌨ {LAYOUT_LABEL[layoutId].name}</span>
-        )}
-        <span className="tb-note">안내 {LEVEL_NAME[level]}</span>
-      </div>
-      {voiceNote && <p className="ctl-note"><Sentences text={voiceNote} /></p>}
+  const hud = (
+    <div className="hud" role="group" aria-label={t.progress}>
+      <span className="hud-item">
+        <small>{t.progress}</small>
+        <b>
+          {Math.min(idx + (lineDone ? 1 : 0), total)}
+          <em>/ {total}</em>
+        </b>
+      </span>
+      <span className="hud-item">
+        <small>{t.speed}</small>
+        <b>
+          {speedNow}
+          <em>{t.speedUnit}</em>
+        </b>
+      </span>
+      <span className="hud-item">
+        <small>{t.accuracy}</small>
+        <b>
+          {results.length ? stats.accuracy : '–'}
+          <em>%</em>
+        </b>
+      </span>
+      <span className="hud-bar" aria-hidden="true">
+        <span style={{ width: `${(Math.min(idx + (lineDone ? 1 : 0), total) / total) * 100}%` }} />
+      </span>
     </div>
+  )
+
+  const controls = (
+    <div className="controls" role="group">
+      <button type="button" className="btn btn-small" onClick={() => void listen()}>
+        ↻ {t.listen} {device === 'pc' && <span className="kbd">Esc</span>}
+      </button>
+      <button type="button" className="btn btn-small" disabled={idx === 0} onClick={() => goTo(idx - 1)}>
+        ← {t.prev}
+      </button>
+      <button type="button" className="btn btn-small" onClick={() => goTo(idx + 1)}>
+        {t.next} →
+      </button>
+    </div>
+  )
+
+  const side = (
+    <div className="side-panel">
+      {controls}
+      <button type="button" className="mode-now" onClick={openSetup}>
+        <small>{t.changeMode}</small>
+        <b>{t.modes[mode].name}</b>
+        <span aria-hidden="true">›</span>
+      </button>
+      {toggles}
+      {keyboardPick}
+      {material.source === 'lyrics' && (
+        <div className="sync" role="group" aria-label={t.sync}>
+          <span>
+            {t.sync}
+            {offset !== 0 && ` ${offset > 0 ? '+' : ''}${offset}s`}
+          </span>
+          <button type="button" className="btn btn-small" onClick={() => nudge(-0.5)}>
+            {t.syncEarlier}
+          </button>
+          <button type="button" className="btn btn-small" onClick={() => nudge(0.5)}>
+            {t.syncLater}
+          </button>
+        </div>
+      )}
+    </div>
+  )
+
+  const done = (
+    <section className="result" aria-label={t.resultTitle}>
+      <Mascot mood="ping" className="mascot mascot-lg ping-pop" />
+      <p className="result-ping display" aria-hidden="true">
+        {t.ping}
+      </p>
+      <h1 className="display">{t.resultTitle}</h1>
+      <p className="result-title" lang={htmlLang}>
+        {material.title}
+      </p>
+      <dl className="result-stats">
+        <div>
+          <dt>{t.progress}</dt>
+          <dd>
+            {results.length}
+            <em>/ {total}</em>
+          </dd>
+        </div>
+        <div>
+          <dt>{t.speed}</dt>
+          <dd>
+            {results.length ? stats.cpm : '–'}
+            <em>{t.speedUnit}</em>
+          </dd>
+        </div>
+        <div>
+          <dt>{t.accuracy}</dt>
+          <dd>
+            {results.length ? stats.accuracy : '–'}
+            <em>%</em>
+          </dd>
+        </div>
+        <div>
+          <dt>{t.resultTime}</dt>
+          <dd>{clock(doneMs)}</dd>
+        </div>
+      </dl>
+      <div className="setup-go">
+        <button type="button" className="btn btn-primary" onClick={openSetup}>
+          {t.again}
+        </button>
+        <a className="btn" href={href({ name: 'videos', lang })}>
+          {t.otherVideo}
+        </a>
+      </div>
+    </section>
   )
 
   return (
-    <div className={`study study-${device}`}>
-      <AppHeader
-        back={isReview ? '#/' : href({ name: 'materials', lang: material.lang, tab: material.kind })}
-        title={<span className="study-title">{material.title}</span>}
-        right={
-          <>
-            <span className="study-meta">{progressText}</span>
-            <span className="study-bar" aria-hidden="true">
-              <span style={{ width: `${(Math.min(idx, material.lines.length) / material.lines.length) * 100}%` }} />
-            </span>
-            {material.youtubeId && (
-              <button type="button" className="study-words" aria-pressed={videoSaved} aria-label={videoSaved ? '영상 저장 취소' : '영상 저장'} onClick={() => void toggleVideo()}>
-                {videoSaved ? '★' : '☆'}
-              </button>
-            )}
-            <button type="button" className="study-words" onClick={() => setWordsOpen(true)}>
-              단어 {words.length}
-            </button>
-            {device === 'mobile' ? (
-              <a href="#/friend" className="study-face" aria-label="친구 바꾸기">
-                <FriendImage friend={settings.friend} stage={stage} size={40} cue={bubble.at} />
-              </a>
-            ) : (
-              <a href="#/settings">설정</a>
-            )}
-          </>
+    <div className={`page study study-${device}${kbUp ? ' kb-up' : ''}`} data-phase={phase}>
+      <TopBar
+        back={href({ name: 'videos', lang })}
+        title={
+          <span className="study-title" lang={htmlLang}>
+            {material.title}
+          </span>
         }
       />
-      {device === 'pc' ? (
-        // PC: 왼쪽에 (영상)·조작·친구, 오른쪽에 문장·입력·자판을 모아 스크롤 없이 한 화면에 다 보이게
-        <main className={`study-grid study-grid-video${material.youtubeId ? ' has-video' : ''}`}>
-          <aside className="study-side" aria-label={material.youtubeId ? '영상과 조작' : '조작과 친구'}>
-            {material.youtubeId && <YouTubePlayer ref={player} videoId={material.youtubeId} title={material.title} onTime={onVideoTime} />}
-            {toolbar}
-            {lineList}
-            <div className="study-friend study-friend-row">
-              <FriendImage friend={settings.friend} stage={stage} size={material.youtubeId ? 88 : 140} cue={bubble.at} />
-              <div className="study-friend-text">
-                <FriendBubble line={bubble.line} shownAt={bubble.at} />
-                <p className="study-time">연습 시간 {minutes(activeMs)}</p>
-                <a className="btn btn-sub" href="#/friend">
-                  친구 바꾸기
-                </a>
-              </div>
-            </div>
-          </aside>
-          <section className="study-center">
-            {hud}
-            {prev && (
-              <p className="sentence-prev" lang={htmlLang}>
-                {prev.src}
-              </p>
-            )}
-            {sentence}
-            {input}
-            {kbNotice}
-            {status}
-            {guidePanel}
-          </section>
-        </main>
-      ) : (
-        <main className={`study-mobile${kbUp ? ' kb-up' : ''}`}>
-          {hud}
+      <main className="wrap study-grid">
+        <aside className="study-side">
           {material.youtubeId && <YouTubePlayer ref={player} videoId={material.youtubeId} title={material.title} onTime={onVideoTime} />}
-          {sentence}
-          {guideLine}
-          {input}
-          {kbNotice}
-          {status}
-          {guideMap}
-          <div className="ctl-row ctl-mobile">
-            <button type="button" className="btn btn-sub" onClick={() => void listen()}>
-              ▶ 듣기
-            </button>
-            <button type="button" className="btn btn-sub" disabled={idx === 0} onClick={() => goTo(idx - 1)}>
-              ← 이전
-            </button>
-            <button type="button" className="btn btn-sub" onClick={() => goTo(idx + 1)}>
-              다음 →
-            </button>
-            <button type="button" className="btn btn-sub" aria-pressed={lineSaved} onClick={() => void toggleWord(line.src, undefined, true)}>
-              {lineSaved ? '✓ 담음' : '줄 담기'}
-            </button>
-            {material.lines.length > 1 && (
-              <button type="button" className="btn btn-sub" aria-pressed={listOpen} onClick={() => setListOpen((o) => !o)}>
-                {listOpen ? '목록 닫기' : '문장 목록'}
-              </button>
-            )}
-          </div>
-          {lineList}
-          {voiceNote && <p className="ctl-note"><Sentences text={voiceNote} /></p>}
-          {/* 말풍선은 문장을 가리거나 밀지 않게 조작 버튼 아래에 둔다 */}
-          <FriendBubble line={bubble.line} shownAt={bubble.at} />
-        </main>
-      )}
-      <WordDrawer
-        open={wordsOpen}
-        lang={material.lang}
-        words={words}
-        onClose={() => setWordsOpen(false)}
-        onChange={(w) => {
-          void store.saveWord(w)
-          setWords((ws) => ws.map((x) => (x.id === w.id ? w : x)))
-        }}
-        onDelete={(id) => {
-          void store.deleteWord(id)
-          setWords((ws) => ws.filter((x) => x.id !== id))
-        }}
-      />
-      <KeyboardSheet
-        open={sheetOpen}
-        device={device}
-        current={layoutId}
-        onClose={() => setSheetOpen(false)}
-        onPick={(id) => {
-          setSettings({ layout: { ...settings.layout, [lang]: id } })
-          setSheetOpen(false)
-        }}
-        lang={lang}
-        layouts={layoutsFor(lang, device)}
-      />
+          {phase === 'type' && guidePanel}
+          {phase === 'type' && side}
+        </aside>
+        <div className="study-main">
+          {phase === 'setup' && setup}
+          {phase === 'watch' && watch}
+          {phase === 'type' && (
+            <>
+              {hud}
+              {sheet}
+              {kbNote && (
+                <p className="notice kb-note" role="status">
+                  {kbNote}
+                  <button type="button" className="word-x" aria-label={t.close} onClick={() => setKbNote('')}>
+                    ×
+                  </button>
+                </p>
+              )}
+            </>
+          )}
+          {phase === 'done' && done}
+        </div>
+      </main>
     </div>
   )
 }

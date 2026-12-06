@@ -6,10 +6,11 @@ import { jaFlick, jaTap } from './data/ja-12key'
 import { jaMobileRomaji } from './data/ja-mobile-romaji'
 import { jaPcRomaji, PC_CHAR_KEYS } from './data/ja-pc-romaji'
 import {
-  DAQIAN, enQwerty, enQwertyMobile, MN_KEYS, mnCyrillic, mnCyrillicMobile, NINE_KEY,
+  DAQIAN, koDubeolsik, koDubeolsikMobile, enQwerty, enQwertyMobile, MN_KEYS, mnCyrillic, mnCyrillicMobile, NINE_KEY,
   twPinyin, twPinyinMobile, twZhuyinMobile, twZhuyinPc, zhPinyin, zhPinyin9key, zhPinyinMobile,
 } from './data/others'
 import { toneless } from '../reading/zhuyin'
+import { isHangul, jamoOf, keyOfJamo } from '../ko/keys'
 import type { KeyStep, Layout } from './types'
 
 export type { Gesture, KeyDef, KeyStep, Layout } from './types'
@@ -31,6 +32,8 @@ const LAYOUTS: Record<LayoutId, Layout> = {
   'tw-pinyin-mobile': twPinyinMobile,
   'mn-cyrillic': mnCyrillic,
   'mn-cyrillic-mobile': mnCyrillicMobile,
+  'ko-dubeolsik': koDubeolsik,
+  'ko-dubeolsik-mobile': koDubeolsikMobile,
 }
 
 /** 언어·기기마다 처음 고르는 배열 */
@@ -40,6 +43,7 @@ export const DEFAULT_LAYOUT: Record<Lang, Record<'pc' | 'mobile', LayoutId>> = {
   zh: { pc: 'zh-pinyin', mobile: 'zh-pinyin-mobile' },
   tw: { pc: 'tw-zhuyin-pc', mobile: 'tw-zhuyin-mobile' },
   mn: { pc: 'mn-cyrillic', mobile: 'mn-cyrillic-mobile' },
+  ko: { pc: 'ko-dubeolsik', mobile: 'ko-dubeolsik-mobile' },
 }
 
 /** 기획안 6장 표의 이름과 한 줄 설명 */
@@ -59,6 +63,8 @@ export const LAYOUT_LABEL: Record<LayoutId, { name: string; desc: string }> = {
   'tw-zhuyin-mobile': { name: '휴대폰 주음', desc: '주음 자판에서 기호를 골라요' },
   'tw-pinyin': { name: 'PC 병음', desc: '병음으로 치고 번체 후보를 골라요' },
   'mn-cyrillic': { name: '몽골어 키릴', desc: 'ө·ү가 있는 몽골어 자판' },
+  'ko-dubeolsik': { name: '두벌식', desc: '한국어 표준 자판' },
+  'ko-dubeolsik-mobile': { name: '휴대폰 두벌식', desc: '쿼티 모양 한글 자판' },
 }
 
 export function getLayout(id: LayoutId): Layout {
@@ -162,6 +168,16 @@ function mobileChar(c: string, keyOf: (lower: string) => string | undefined): Ke
 }
 const latin = (c: string) => (/^[a-z]$/.test(c) ? c : undefined)
 
+/** 한글 한 글자 → 자모마다 키 하나(쌍자음·ㅒㅖ 는 Shift 먼저). 한글이 아니면 영문·기호 키 */
+function koChar(c: string, pc: boolean): KeyStep[] {
+  if (!isHangul(c)) return pc ? pcChar(c, latin) : mobileChar(c, latin)
+  return jamoOf(c).flatMap((j) => {
+    const k = keyOfJamo(j)
+    if (!k) throw new Error(`키를 모르는 자모: ${j}`)
+    return k.shift ? [{ keyId: 'shift', text: '' }, { keyId: k.keyId, text: j }] : [{ keyId: k.keyId, text: j }]
+  })
+}
+
 /** 주음 한 음절(`ㄋㄧˇ`, `˙ㄇㄚ`, 1성은 부호 없음) → 기호 키와 성조 키 */
 function zhuyinSyllable(syl: string, pc: boolean): KeyStep[] {
   const neutral = syl.startsWith('˙')
@@ -183,6 +199,9 @@ function otherSteps(layout: Layout, seg: Segment): KeyStep[] {
       return per((c) => pcChar(c, latin))
     case 'en-qwerty-mobile':
       return per((c) => mobileChar(c, latin))
+    case 'ko-dubeolsik':
+    case 'ko-dubeolsik-mobile':
+      return per((c) => koChar(c, pc))
     case 'mn-cyrillic':
       return per((c) => (MN_PC_PUNCT[c] ? MN_PC_PUNCT[c].map((id, i, all) => ({ keyId: id, text: i === all.length - 1 ? c : '' })) : pcChar(c, (l) => MN_KEY[l])))
     case 'mn-cyrillic-mobile':

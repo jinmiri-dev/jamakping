@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap');
 
 *,
 *::before,
@@ -13,15 +13,28 @@ body {
   color: var(--ink);
   font-family: var(--font-ui);
   font-size: var(--fs-body);
-  line-height: 1.5;
+  line-height: 1.55;
   -webkit-text-size-adjust: 100%;
 }
 
 a {
-  color: var(--ink);
+  color: inherit;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+h1,
+h2,
+h3,
+p {
+  margin: 0;
 }
 
-/* 줄바꿈: 한국어는 낱말 가운데서 끊지 않는다. 일본어·중국어는 띄어쓰기가 없어 글자 사이에서 끊어야 한다 */
+/* 줄바꿈: 한국어는 낱말 가운데서 끊지 않는다. 일본어·중국어는 띄어쓰기가 없어 글자 사이에서 끊는다 */
 body {
   word-break: keep-all;
   overflow-wrap: break-word;
@@ -31,44 +44,21 @@ body {
   word-break: normal;
   overflow-wrap: anywhere;
 }
-/* 일본어는 구절 단위로 끊는다(지원하는 브라우저). 낱말 덩어리(Phrases)는 덩어리째로 */
 :lang(ja) {
   word-break: auto-phrase;
 }
-.phrase {
-  display: inline-block;
-  white-space: nowrap;
-}
-/* 문단 마지막 줄에 글자·낱말 하나만 남지 않게 */
-p,
-li,
-dd,
-figcaption,
-label,
-span {
-  text-wrap: pretty;
-}
-/* 제목·말풍선·안내는 줄 길이를 고르게, 문단은 마지막 줄에 한 낱말만 남지 않게 */
 h1,
 h2,
-h3,
-.bubble,
-.notice > b {
+h3 {
   text-wrap: balance;
 }
 p,
-li,
-dd,
-.notice-body {
+li {
   text-wrap: pretty;
-}
-/* 문장 하나는 한 덩어리로: 줄을 바꿔야 하면 문장 끝에서 먼저 바꾼다 */
-.sent {
-  display: inline-block;
 }
 
 :focus-visible {
-  outline: 3px solid var(--ok);
+  outline: 3px solid var(--ink);
   outline-offset: 2px;
 }
 
@@ -79,17 +69,296 @@ dd,
   }
 }
 
-/* 이 덩어리 가운데서는 줄을 바꾸지 않는다(예: "· 8줄") */
-.nowrap {
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
-/* 휴대폰에서 머리글 링크(이용 안내·설정)를 손가락으로 누르기 쉽게 */
-@media (pointer: coarse) {
-  .app-header a,
-  .app-header button {
-    min-height: 40px;
-    display: inline-flex;
-    align-items: center;
+/* ── 함께 쓰는 틀 ───────────────────────────────── */
+.page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.wrap {
+  width: 100%;
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+.center {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 48px var(--gutter);
+  text-align: center;
+}
+
+/* 머리글: 왼쪽 이름, 오른쪽 화면 말 */
+.topbar {
+  flex: none;
+  height: 60px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.topbar-in {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.topbar-left {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.brand {
+  min-height: var(--tap);
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.brand-mark {
+  flex: none;
+  width: 32px;
+  height: 32px;
+}
+.brand-name {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+/* 둥근 글꼴: 이름·큰 제목·숫자. 이 글꼴에 없는 글자(가나·한자)는 본문 글꼴의 굵은 글씨로 넘어가고,
+   둥근 글꼴은 굵기가 하나뿐이라 억지로 굵게 만들지 않는다 */
+.brand-name,
+.display {
+  font-family: var(--font-display);
+  font-synthesis: none;
+}
+/* 이름 뒤에서 깜빡이는 글자 자리(타자) */
+.brand-name::after {
+  content: '';
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 3px;
+  vertical-align: -0.12em;
+  background: var(--accent);
+  animation: caret 1.1s steps(1) infinite;
+}
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
+.brand-tag {
+  margin-left: 6px;
+  font-size: var(--fs-small);
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 719px) {
+  .brand-tag {
+    display: none;
+  }
+}
+.icon-btn {
+  flex: none;
+  width: var(--tap);
+  height: var(--tap);
+  border: 0;
+  background: none;
+  border-radius: var(--radius);
+  font-size: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.icon-btn:hover {
+  background: var(--key-top);
+}
+.topbar .back {
+  margin-left: -12px;
+}
+.ui-lang {
+  flex: none;
+  height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--fs-sub);
+  cursor: pointer;
+}
+
+/* 버튼: 키캡처럼 아래 모서리가 있고, 누르면 내려간다 */
+.btn {
+  min-height: var(--tap);
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--key-drop);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 0.06s, box-shadow 0.06s, background 0.15s;
+}
+.btn:hover {
+  background: var(--key-top);
+}
+.btn:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 0 0 var(--key-edge);
+}
+.btn:disabled {
+  color: var(--ink-3);
+  border-color: var(--line);
+  box-shadow: 0 3px 0 var(--line);
+  cursor: default;
+}
+.btn-primary {
+  min-height: 50px;
+  padding: 0 24px;
+  border-color: var(--accent-edge);
+  background: var(--accent);
+  box-shadow: 0 4px 0 var(--accent-edge);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+.btn-primary:hover {
+  background: #f59a3d;
+}
+.btn-primary:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: 0 0 0 var(--accent-edge);
+}
+.btn-small {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: var(--fs-sub);
+}
+.kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.btn-primary .kbd {
+  border-color: rgb(43 33 24 / 0.35);
+  background: transparent;
+  color: var(--on-accent);
+}
+
+/* 고르기 조각(태그·탭) */
+.chip {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: var(--fs-sub);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.chip:hover {
+  border-color: var(--key-edge);
+  background: var(--key-top);
+}
+.chip[aria-pressed='true'],
+.chip[aria-current='true'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+}
+
+/* 키캡 캐릭터 */
+.mascot {
+  flex: none;
+  display: block;
+}
+.mascot-sm {
+  width: 28px;
+  height: 28px;
+}
+.mascot-md {
+  width: 72px;
+  height: 72px;
+}
+.mascot-lg {
+  width: 104px;
+  height: 104px;
+}
+@keyframes ping-pop {
+  0% {
+    transform: scale(0.6) translateY(4px);
+  }
+  60% {
+    transform: scale(1.15) translateY(-2px);
+  }
+  100% {
+    transform: none;
+  }
+}
+.ping-pop {
+  animation: ping-pop 0.35s ease-out;
+}
+
+.notice {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--fs-sub);
+}
+.busy {
+  color: var(--ink-2);
+  font-size: var(--fs-sub);
+}
+
+/* 내 언어 고르기 */
+.my-lang {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-small);
+  color: var(--ink-3);
+}
+.my-lang .ui-lang {
+  max-width: 150px;
+  color: var(--ink);
+}
+@media (max-width: 719px) {
+  .my-lang span {
+    display: none;
   }
 }

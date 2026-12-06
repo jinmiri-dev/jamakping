@@ -1,12 +1,18 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { htmlLangOf, uiLangOf, type Lang } from '../engine/lang'
 import { DEFAULT_SETTINGS, type Settings } from '../engine/types'
+import { TEXT, type Text } from '../i18n'
 import { openStore, requestPersist, type Store } from '../services/storage'
 
 interface AppState {
   store: Store
   settings: Settings
   setSettings(patch: Partial<Settings>): void
+  /** 화면 글의 말(내 말로 번역이 없으면 영어) */
+  ui: Lang
+  /** 화면 글 */
+  t: Text
 }
 
 const Ctx = createContext<AppState | null>(null)
@@ -43,13 +49,14 @@ export function AppProvider({ store: given, children }: { store?: Store; childre
     [store],
   )
 
-  // 설정의 '캐릭터 움직임 줄이기'를 CSS 에 알린다
+  const ui = uiLangOf(settings.native)
+  // 화면 말을 문서에 알린다(글꼴·줄바꿈·화면 읽기)
   useEffect(() => {
-    document.documentElement.toggleAttribute('data-calm', settings.reduceMotion)
-  }, [settings.reduceMotion])
+    document.documentElement.lang = htmlLangOf(ui)
+  }, [ui])
 
   if (!ready || !store) return null
-  return <Ctx.Provider value={{ store, settings, setSettings }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ store, settings, setSettings, ui, t: TEXT[ui] }}>{children}</Ctx.Provider>
 }
 
 export function useApp(): AppState {

@@ -1,16 +1,22 @@
 /** 언어 1급 중계 함수 (Cloudflare Worker). 경로와 오류는 docs/아키텍처-API-ERD.md 3장. */
 import { isLang, LANGS, type Deps, type Env, type Lang } from './env'
 import { ApiError, errorResponse, json, withCors } from './http'
+import { isAnyLang } from '../../src/engine/langs'
 
-export const VERSION = '1.0.0'
+export const VERSION = '1.1.0'
 /** 영상 자막 뜻 채우기 예약(두 시간마다 15분). wrangler.toml 의 crons 와 같아야 한다 */
 export const FILL_CRON = '15 */2 * * *'
 
 type Handler = (url: URL, lang: Lang, env: Env, deps: Deps) => Promise<Response>
 
-/** 언어를 받는 경로들. 각 모듈이 채운다 */
-const ROUTES: Record<string, () => Promise<Handler>> = {
+/** 목록(src/engine/langs.ts)의 어느 말이든 받는 경로: 영상 찾기와 자막 */
+const ANY_ROUTES: Record<string, () => Promise<(url: URL, lang: string, env: Env, deps: Deps) => Promise<Response>>> = {
   '/search': async () => (await import('./search')).search,
+  '/captions': async () => (await import('./captions')).captions,
+}
+
+/** 처음부터 알던 다섯 말만 받는 경로들. 각 모듈이 채운다 */
+const ROUTES: Record<string, () => Promise<Handler>> = {
   '/transcript': async () => (await import('./transcript')).transcript,
   '/tts': async () => (await import('./tts')).tts,
   '/netflix': async () => (await import('./netflix')).netflix,
@@ -54,10 +60,15 @@ export async function handle(req: Request, env: Env, deps: Deps): Promise<Respon
     if (req.method !== 'GET') return respond(json({ error: { code: 'BAD_REQUEST', message: 'GET 만 받아요.' } }, { status: 405 }))
     if (url.pathname === '/health') return respond(json({ ok: true, version: VERSION }))
     const route = ROUTES[url.pathname]
-    if (!route) throw new ApiError('NOT_FOUND', '없는 주소예요.')
+    const anyRoute = ANY_ROUTES[url.pathname]
+    if (!route && !anyRoute) throw new ApiError('NOT_FOUND', '없는 주소예요.')
     // 브라우저에서 부를 때는 허용 출처만(키를 쓰는 경로를 남이 쓰지 못하게)
     if (origin ? !allowed.includes(origin) : !NO_ORIGIN_OK.has(url.pathname)) throw new ApiError('FORBIDDEN', '이 사이트에서만 쓸 수 있어요.')
     const lang = url.searchParams.get('lang')
+    if (anyRoute) {
+      if (!isAnyLang(lang)) throw new ApiError('BAD_REQUEST', '언어(lang)가 잘못됐어요.')
+      return respond(await (await anyRoute())(url, lang, env, deps))
+    }
     if (!isLang(lang)) throw new ApiError('BAD_REQUEST', '언어(lang)가 잘못됐어요.')
     return respond(await (await route())(url, lang, env, deps))
   } catch (e) {

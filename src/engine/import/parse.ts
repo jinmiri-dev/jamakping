@@ -20,6 +20,7 @@ const TARGET: Record<Lang, RegExp> = {
   tw: /[\p{Script=Han}㄀-ㄯ]/gu,
   en: /[A-Za-z]/g,
   mn: /\p{Script=Cyrillic}/gu,
+  ko: /\p{Script=Hangul}/gu,
 }
 const HANGUL = /\p{Script=Hangul}/gu
 const count = (s: string, re: RegExp) => s.match(re)?.length ?? 0

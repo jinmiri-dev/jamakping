@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { flickSteps, tapSteps } from './kana12'
 import { kanaUnits } from './romaji'
-import { starterMaterial } from '../../content/starter'
+import { starterMaterial } from '../testdata'
 
 test('플릭 탁음', () =>
   expect(flickSteps('べ')).toEqual([

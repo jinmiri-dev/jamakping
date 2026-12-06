@@ -1,29 +1,57 @@
 /** 유튜브 영상 → 연습 재료. 한 번 연 영상은 저장해 두어 다시 열 때 자막 한도를 쓰지 않는다. */
 import { buildDraftMaterial } from '../engine/import/material'
 import { cleanCues } from '../engine/import/parse'
-import type { Lang } from '../engine/lang'
+import { isForeign, meaningLang, type AnyLang } from '../engine/lang'
 import type { Material } from '../engine/types'
-import { getTranscript } from './api'
+import { getCaptions, getLyrics, getTranscript } from './api'
 import { loadSegmenter } from './segmenter'
 import type { Store } from './storage'
 
-/** 영상 재료 id: `<lang>-y<videoId>` (같은 영상은 같은 재료) */
-export const videoMaterialId = (lang: Lang, videoId: string) => `${lang}-y${videoId}`
+/**
+ * 영상 재료 id(같은 영상·같은 말 짝은 같은 재료).
+ * 예전부터 있던 짝은 예전 id 그대로: 외국어 다섯 + 한국어 뜻은 `<lang>-y<id>`, 한국어 + 그 다섯 뜻은 `ko-<to>-y<id>`.
+ * 그 밖의 짝도 `<lang>-<to>-y<id>`.
+ */
+export function videoMaterialId(lang: AnyLang, videoId: string, to: AnyLang = 'ko'): string {
+  if (isForeign(lang) && to === 'ko') return `${lang}-y${videoId}`
+  return `${lang}-${to}-y${videoId}`
+}
 
-export async function openVideo(
-  store: Store,
-  lang: Lang,
-  videoId: string,
-  meta?: { title: string; channel: string; durationSec: number; thumbnail: string },
-): Promise<Material> {
-  const id = videoMaterialId(lang, videoId)
+export interface VideoMeta {
+  title: string
+  channel?: string
+}
+
+/** lang: 배울 말, to: 뜻을 보여 줄 말(내 말) */
+export async function openVideo(store: Store, lang: AnyLang, videoId: string, meta?: VideoMeta, to: AnyLang = 'ko'): Promise<Material> {
+  const native = meaningLang(to, lang)
+  const id = videoMaterialId(lang, videoId, native)
   const existing = await store.getMaterial(id)
   if (existing) return existing
 
-  const t = await getTranscript(lang, videoId)
-  const segment = await loadSegmenter(lang).catch(() => null)
-  const draft = buildDraftMaterial({ id, lang, title: meta?.title ?? t.title ?? `유튜브 영상 ${videoId}`, lines: cleanCues(t.lines), segment, youtubeId: videoId })
-  const material: Material = { ...draft, kind: 'youtube', koSource: t.koSource === 'none' ? 'none' : t.koSource, source: t.source }
+  const fallbackTitle = `YouTube ${videoId}`
+  let material: Material
+  if (lang === 'ko' && isForeign(native)) {
+    const t = await getLyrics(native, videoId)
+    const segment = await loadSegmenter(lang).catch(() => null)
+    const lines = cleanCues(t.lines.map((l) => ({ start: l.start, end: l.end, src: l.ko, ...(l.meaning ? { ko: l.meaning } : {}) })))
+    const draft = buildDraftMaterial({ id, lang, title: meta?.title ?? fallbackTitle, lines, segment, youtubeId: videoId })
+    material = { ...draft, kind: 'youtube', koSource: t.meaningSource, meaningLang: native, source: t.source }
+  } else if (isForeign(lang) && native === 'ko') {
+    const t = await getTranscript(lang, videoId)
+    const segment = await loadSegmenter(lang).catch(() => null)
+    const draft = buildDraftMaterial({ id, lang, title: meta?.title ?? t.title ?? fallbackTitle, lines: cleanCues(t.lines), segment, youtubeId: videoId })
+    material = { ...draft, kind: 'youtube', koSource: t.koSource, meaningLang: 'ko', source: t.source }
+  } else {
+    // 그 밖의 모든 짝(스페인어 → 한국어, 일본어 → 영어 …)
+    const t = await getCaptions(lang, native, videoId)
+    const segment = await loadSegmenter(lang).catch(() => null)
+    const lines = cleanCues(t.lines.map((l) => ({ start: l.start, end: l.end, src: l.src, ...(l.meaning ? { ko: l.meaning } : {}) })))
+    const draft = buildDraftMaterial({ id, lang, title: meta?.title ?? t.title ?? fallbackTitle, lines, segment, youtubeId: videoId })
+    material = { ...draft, kind: 'youtube', koSource: t.meaningSource, meaningLang: native, source: t.source }
+  }
   await store.saveMaterial(material)
   return material
 }
+
+export const thumbOf = (videoId: string) => `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`

@@ -5,6 +5,7 @@ import { ApiError, json } from './http'
 import { LIMITS, quotaHeaders, takeQuota } from './quota'
 import { aiTranslate, inventedLatin } from './ai'
 import { findSong, videoMeta, type VideoMeta } from './songs'
+import { langInfo, scriptPattern } from '../../src/engine/langs'
 
 export interface Cue {
   start: number
@@ -18,8 +19,11 @@ export interface TranscriptLine {
   ko?: string
 }
 
-/** 원문 자막 언어: 배울 언어 다섯, 그리고 외국인이 배우는 한국어(/lyrics) */
+/** 원문 자막 언어: 처음부터 알던 다섯과 한국어. 그 밖의 말(/captions)은 목록(src/engine/langs.ts)의 이름표를 문자열로 받는다 */
 export type SrcLang = Lang | 'ko'
+/** 목록의 어느 말이든 */
+export type AnyLang = string
+const known = <T>(table: Record<SrcLang, T>, lang: AnyLang): T | undefined => (table as Record<string, T>)[lang]
 
 /** 유튜브 자막 언어 코드(앞에서부터 찾는다) */
 const TRACK: Record<SrcLang, string[]> = {
@@ -35,8 +39,9 @@ const MAX = 12
 const GAP = 1.2
 
 /** 자동 자막 조각을 연습하기 알맞은 줄(2~12초)로 합친다. 문장부호나 조용한 틈에서 끊는다. */
-export function mergeCues(cues: Cue[], lang: SrcLang = 'ja'): Cue[] {
-  const join = lang === 'en' || lang === 'mn' || lang === 'ko' ? ' ' : ''
+export function mergeCues(cues: Cue[], lang: AnyLang = 'ja'): Cue[] {
+  // 띄어 쓰지 않는 말(일본어·중국어·태국어 등)은 그대로 붙인다
+  const join = langInfo(lang).joined ? '' : ' '
   const out: Cue[] = []
   let cur: Cue | null = null
   for (const c of cues) {
@@ -64,6 +69,10 @@ const SCRIPT: Record<SrcLang, RegExp> = {
   en: /\p{Script=Latin}/u,
 }
 const LANG_KO: Record<SrcLang, string> = { ko: '한국어', ja: '일본어', zh: '중국어', tw: '대만어', mn: '몽골어', en: '영어' }
+/** 그 말의 글자·자막 이름표·이름: 여섯은 위 표, 그 밖은 목록에서 */
+const scriptOf = (lang: AnyLang) => known(SCRIPT, lang) ?? scriptPattern(lang)
+const tracksOf = (lang: AnyLang) => known(TRACK, lang) ?? langInfo(lang).tracks
+export const nameOf = (lang: AnyLang) => known(LANG_KO, lang) ?? langInfo(lang).en
 /** [Music]·[音楽]·(박수) 같은 표시 */
 const TAGS = /\[[^\]]*\]|［[^］]*］|\([^)]*\)|（[^）]*）/g
 
@@ -72,12 +81,13 @@ const clean = (s: string) =>
   s.replace(/\p{Extended_Pictographic}️?|[♪♫♬♡]/gu, ' ').replace(/\s+/g, ' ').replace(/^[\s。、，,.]+/, '').trim()
 
 /** 연습할 줄만 남긴다. 다른 언어가 섞인 줄은 그대로 친다. */
-export function practiceLines(cues: Cue[], lang: SrcLang): Cue[] {
-  return cues.map((c) => ({ ...c, text: clean(c.text) })).filter((c) => SCRIPT[lang].test(c.text.replace(TAGS, '')))
+export function practiceLines(cues: Cue[], lang: AnyLang): Cue[] {
+  const script = scriptOf(lang)
+  return cues.map((c) => ({ ...c, text: clean(c.text) })).filter((c) => script.test(c.text.replace(TAGS, '')))
 }
 
 /** 자막 대부분이 그 언어 글자인가(일본어 자막이 로마자뿐인 영상 걸러내기) */
-const native = (cues: Cue[], lang: SrcLang) => practiceLines(cues, lang).length >= cues.length * 0.5
+const native = (cues: Cue[], lang: AnyLang) => practiceLines(cues, lang).length >= cues.length * 0.5
 
 const SENT_END = /^(.*[.?!…。？！])\s+(\S.*)$/su
 /** 끝까지 문장이면 옮기지 않는다 */
@@ -165,15 +175,16 @@ export async function fetchTrack(env: Env, deps: Deps, v: string, pick: Pick): P
 
 /** Supadata 가 돌려주는 자막 언어 이름(그 언어로 된 자막인지 볼 때) */
 const SUPA_LANG: Record<SrcLang, string[]> = { ko: ['ko'], ja: ['ja'], en: ['en'], zh: ['zh', 'zh-Hans', 'zh-CN'], tw: ['zh-Hant', 'zh-TW', 'zh'], mn: ['mn'] }
+const supaOf = (lang: AnyLang) => known(SUPA_LANG, lang) ?? langInfo(lang).tracks
 
 /**
  * 두 번째 자막 서비스(Supadata). 첫째(SearchAPI)의 무료 횟수가 끝났을 때만 부른다(무료 월 100회라 아낀다).
  * 그 언어 자막이 없으면 다른 언어를 돌려주므로, 언어가 다르면 없는 것으로 본다.
  */
-export async function supadataTrack(env: Env, deps: Deps, v: string, lang: SrcLang): Promise<{ cues: Cue[]; auto: boolean } | null> {
+export async function supadataTrack(env: Env, deps: Deps, v: string, lang: AnyLang): Promise<{ cues: Cue[]; auto: boolean } | null> {
   const u = new URL('https://api.supadata.ai/v1/youtube/transcript')
   u.searchParams.set('videoId', v)
-  u.searchParams.set('lang', SUPA_LANG[lang][0])
+  u.searchParams.set('lang', supaOf(lang)[0])
   const res = await deps.fetch(u, { headers: { 'x-api-key': env.SUPADATA_API_KEY! }, signal: AbortSignal.timeout(20000) })
   if (res.status === 404 || res.status === 400) return null
   if (!res.ok) {
@@ -181,7 +192,7 @@ export async function supadataTrack(env: Env, deps: Deps, v: string, lang: SrcLa
     throw new ApiError('UPSTREAM_FAILED', '자막 서비스가 응답하지 않았어요. 잠시 뒤 다시 해 보세요.')
   }
   const body = (await res.json()) as { content?: { text: string; offset: number; duration: number; lang?: string }[] | string; lang?: string }
-  if (!Array.isArray(body.content) || !body.content.length || !SUPA_LANG[lang].includes(body.lang ?? '')) return null
+  if (!Array.isArray(body.content) || !body.content.length || !supaOf(lang).includes(body.lang ?? '')) return null
   const cues = body.content
     .filter((c) => c.text?.trim())
     .map((c) => ({ start: c.offset / 1000, end: (c.offset + c.duration) / 1000, text: c.text.replace(/\s*\n\s*/g, ' ') }))
@@ -193,9 +204,9 @@ export async function supadataTrack(env: Env, deps: Deps, v: string, lang: SrcLa
  * 원문 자막: 직접 올린 자막을 먼저 받는다. 받은 자막이 로마자처럼 그 언어 글자가 아니면
  * 같은 언어의 다른 자막(자동 자막 등)을 이름으로 두 개까지 더 찾아본다.
  */
-export async function sourceTrack(env: Env, deps: Deps, v: string, lang: SrcLang): Promise<{ cues: Cue[]; auto: boolean } | null> {
+export async function sourceTrack(env: Env, deps: Deps, v: string, lang: AnyLang): Promise<{ cues: Cue[]; auto: boolean } | null> {
   let foreign = false
-  for (const code of TRACK[lang]) {
+  for (const code of tracksOf(lang)) {
     const got = await fetchTrack(env, deps, v, { lang: code, type: 'manual' })
     if (!got) continue
     const names = got.available.filter((a) => a.lang === code)
@@ -210,7 +221,7 @@ export async function sourceTrack(env: Env, deps: Deps, v: string, lang: SrcLang
       if (alt && native(alt.cues, lang)) return { cues: alt.cues, auto: AUTO_NAME.test(o.name) || looksAuto(alt.cues) }
     }
   }
-  if (foreign) throw new ApiError('NO_TRACK', `이 영상의 ${LANG_KO[lang]} 자막은 로마자 같은 다른 글자뿐이에요. ${LANG_KO[lang]} 글자 자막이 있는 영상을 골라 주세요.`)
+  if (foreign) throw new ApiError('NO_TRACK', `이 영상의 ${nameOf(lang)} 자막은 로마자 같은 다른 글자뿐이에요. ${nameOf(lang)} 글자 자막이 있는 영상을 골라 주세요.`)
   return null
 }
 
@@ -246,7 +257,7 @@ const SONGISH = /lyric|歌詞|歌词|\bmv\b|m\/v|music video|official video|ミ�
  * 원문 줄 찾기: 노래면 공개 가사 저장소를 먼저(무료, 한도 없음), 아니면 자막 서비스를 먼저 본다.
  * 자막 서비스가 멈춰도(무료 횟수 끝) 가사 저장소로 한 번 더 찾는다. 둘 다 없으면 이유를 알린다.
  */
-export async function findSource(env: Env, deps: Deps, v: string, lang: SrcLang, meta: VideoMeta | null): Promise<{ src: { cues: Cue[]; auto: boolean }; via: 'captions' | 'lyrics' }> {
+export async function findSource(env: Env, deps: Deps, v: string, lang: AnyLang, meta: VideoMeta | null): Promise<{ src: { cues: Cue[]; auto: boolean }; via: 'captions' | 'lyrics' }> {
   const songFirst = !!meta && (meta.music || SONGISH.test(meta.title))
   const trySong = async () => (meta ? await findSong(deps, meta, lang) : null)
   if (songFirst) {
@@ -280,7 +291,7 @@ export async function findSource(env: Env, deps: Deps, v: string, lang: SrcLang,
   }
   if (failure?.code === 'UPSTREAM_FAILED' || (!env.TRANSCRIPT_API_KEY && !env.SUPADATA_API_KEY && !songFirst))
     throw new ApiError('UPSTREAM_FAILED', '이 영상 자막을 지금 가져오지 못했어요. 유튜브 "스크립트 표시"를 복사해 대본 탭에 붙여 넣으면 바로 연습할 수 있어요.')
-  throw failure ?? new ApiError('NO_TRACK', `이 영상에는 ${LANG_KO[lang]} 자막도, 찾을 수 있는 가사도 없어요.`)
+  throw failure ?? new ApiError('NO_TRACK', `이 영상에는 ${nameOf(lang)} 자막도, 찾을 수 있는 가사도 없어요.`)
 }
 
 /** 뜻을 채울 수 있는 저장된 자막 */

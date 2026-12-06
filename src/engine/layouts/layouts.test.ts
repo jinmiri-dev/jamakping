@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { getLayout, keySteps, layoutsFor, LAYOUT_LABEL } from './index'
-import { starterMaterial } from '../../content/starter'
+import { starterMaterial } from '../testdata'
 import type { Segment } from '../types'
 
 const seg = (text: string, reading = text, confident = true): Segment => ({ text, reading, isWord: true, confident })

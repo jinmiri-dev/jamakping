@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { ApiFailure, getTranscript, noticeFor, searchVideos, ttsUrl, workerOrigin } from './api'
+import { ApiFailure, failureCode, getTranscript, searchVideos, ttsUrl, workerOrigin } from './api'
 
 afterEach(() => {
   vi.unstubAllEnvs()
@@ -39,14 +39,7 @@ describe('중계 함수 부르기', () => {
   })
 })
 
-describe('상태 안내 문구 (와이어프레임 10)', () => {
-  test.each([
-    ['QUOTA_EXCEEDED', '오늘 검색은 다 썼어요'],
-    ['NO_TRACK', '자막이 없어요'],
-    ['EMBED_BLOCKED', '재생할 수 없어요'],
-    ['NOT_CONNECTED', '아직 준비 중이에요'],
-    ['OFFLINE', '인터넷'],
-    ['UPSTREAM_FAILED', '잠시'],
-  ] as const)('%s', (code, text) => expect(noticeFor(new ApiFailure(code, ''), 'ja').title).toContain(text))
-  test('남은 시간', () => expect(noticeFor(new ApiFailure('QUOTA_EXCEEDED', '', 5400), 'ja').body).toContain('1시간 30분 뒤'))
+test('실패 코드: 중계 서버의 코드는 그대로, 그 밖의 실패는 UPSTREAM_FAILED', () => {
+  expect(failureCode(new ApiFailure('NO_TRACK', ''))).toBe('NO_TRACK')
+  expect(failureCode(new Error('x'))).toBe('UPSTREAM_FAILED')
 })

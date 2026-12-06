@@ -4,9 +4,15 @@ import { romajiKeys } from '../ja/romaji'
 /** 너그러운 판정에서 무시하는 글자: 문장부호·기호·공백 */
 const IGNORABLE = /[\p{P}\p{S}\s]/u
 
-/** 전각→반각, 대소문자, 굽은 따옴표를 맞춘다 */
+/** 악센트로 풀리지 않는 라틴 글자 */
+const LATIN_BASE: Record<string, string> = { đ: 'd', ø: 'o', ł: 'l', ı: 'i' }
+/** 라틴 글자의 악센트를 뗀다(é → e, ñ → n, ư → u). 한글·가나처럼 다른 글자는 그대로 둔다 */
+const foldLatin = (s: string) =>
+  s.replace(/\p{Script=Latin}/gu, (c) => LATIN_BASE[c] ?? c.normalize('NFD').replace(/\p{M}/gu, '')).replace(/[\u0300-\u036f]/g, '')
+
+/** 전각→반각, 대소문자, 굽은 따옴표를 맞추고 라틴 글자의 악센트를 뗀다 */
 export function normalizeLoose(s: string): string {
-  return s.normalize('NFKC').toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+  return foldLatin(s.normalize('NFKC').toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"'))
 }
 
 /** 띄어쓰기·문장부호까지 볼 때: 전각→반각, 굽은 따옴표만 맞춘다(대소문자는 그대로) */
@@ -23,7 +29,7 @@ function significant(s: string, strict: boolean, skip?: RegExp): { ch: string; a
   for (const raw of s) {
     const ch = strict ? normalizeFull(raw) : normalizeLoose(raw)
     const space = /\s/.test(ch)
-    const keep = strict ? !(skip?.test(ch)) && !(space && (out.length === 0 || /\s/.test(out[out.length - 1].ch))) : !IGNORABLE.test(ch)
+    const keep = strict ? !(skip?.test(ch)) && !(space && (out.length === 0 || /\s/.test(out[out.length - 1].ch))) : ch !== '' && !IGNORABLE.test(ch)
     if (keep) out.push({ ch: space ? ' ' : ch, at })
     at += raw.length
   }

@@ -1,7 +1,7 @@
-/** 브라우저 저장 (프론트-설계 6장). IndexedDB 가 안 되면 메모리로 돌고 persistent:false 를 알린다. */
+/** 브라우저 저장. IndexedDB 가 안 되면 메모리로 돌고 persistent:false 를 알린다. 예전 판이 만든 칸(words 등)은 그대로 둔다. */
 import { openDB } from 'idb'
-import type { Lang } from '../engine/lang'
-import { DEFAULT_SETTINGS, type Material, type Progress, type ReviewItem, type SavedVideo, type Settings, type StatRecord, type Word } from '../engine/types'
+import { detectNative, isAnyLang, type AnyLang } from '../engine/lang'
+import { DEFAULT_SETTINGS, STUDY_MODES, type Material, type Progress, type Settings, type StudyMode } from '../engine/types'
 
 const DB_NAME = 'language-grade1'
 const DB_VERSION = 1
@@ -22,38 +22,33 @@ export interface Backend {
 
 export interface Store {
   persistent: boolean
-  /** 백업·복원이 쓰는 기본 동작 */
-  raw: Backend
   getSettings(): Promise<Settings>
   saveSettings(s: Settings): Promise<void>
   getProgress(materialId: string): Promise<Progress | null>
   saveProgress(p: Progress): Promise<void>
-  lastProgress(): Promise<Progress | null>
-  listProgress(lang?: Lang): Promise<Progress[]>
+  deleteProgress(materialId: string): Promise<void>
+  /** 최근에 한 것부터 */
+  listProgress(): Promise<Progress[]>
   getMaterial(id: string): Promise<Material | null>
   saveMaterial(m: Material): Promise<void>
-  listMaterials(lang?: Lang): Promise<Material[]>
-  deleteMaterial(id: string): Promise<void>
-  listWords(lang?: Lang): Promise<Word[]>
-  saveWord(w: Word): Promise<void>
-  deleteWord(id: string): Promise<void>
-  listReview(): Promise<ReviewItem[]>
-  saveReview(r: ReviewItem): Promise<void>
-  deleteReview(id: string): Promise<void>
-  listStats(lang?: Lang): Promise<StatRecord[]>
-  addStat(r: StatRecord): Promise<void>
-  listSaved(lang?: Lang): Promise<SavedVideo[]>
-  saveVideo(v: SavedVideo): Promise<void>
-  deleteSaved(id: string): Promise<void>
-  getMeta<T = unknown>(key: string): Promise<T | undefined>
-  setMeta(key: string, value: unknown): Promise<void>
+  /** 최근에 연 것부터 */
+  listMaterials(lang?: AnyLang): Promise<Material[]>
 }
 
-/** 저장된 설정에 나중에 생긴 항목이 없으면 기본값으로 채운다 */
-const withDefaults = (s?: Partial<Settings>): Settings => ({ ...DEFAULT_SETTINGS, ...s, show: { ...DEFAULT_SETTINGS.show, ...s?.show } })
-const langOf = (materialId: string) => materialId.split('-')[0]
-const latest = (list: Progress[]) => list.reduce<Progress | null>((a, p) => (!a || p.updatedAt > a.updatedAt ? p : a), null)
-const byLang = <T extends { lang: Lang }>(list: T[], lang?: Lang) => (lang ? list.filter((x) => x.lang === lang) : list)
+/** 저장된 설정에서 지금 쓰는 항목만 읽고, 없으면 기본값. 내 말을 고른 적이 없으면 브라우저 말을 따른다(예전 판의 '화면 말'도 읽는다) */
+const withDefaults = (s?: Partial<Settings> & { ui?: unknown }): Settings => ({
+  native: isAnyLang(s?.native) ? s.native : isAnyLang(s?.ui) ? s.ui : detectNative(typeof navigator === 'undefined' ? [] : (navigator.languages ?? [navigator.language])),
+  device: s?.device ?? DEFAULT_SETTINGS.device,
+  layout: s?.layout ?? {},
+  mode: STUDY_MODES.includes(s?.mode as StudyMode) ? (s!.mode as StudyMode) : DEFAULT_SETTINGS.mode,
+  show: {
+    meaning: s?.show?.meaning ?? DEFAULT_SETTINGS.show.meaning,
+    reading: s?.show?.reading ?? DEFAULT_SETTINGS.show.reading,
+    keys: s?.show?.keys ?? DEFAULT_SETTINGS.show.keys,
+  },
+  easyGrading: s?.easyGrading ?? DEFAULT_SETTINGS.easyGrading,
+  rate: s?.rate === 0.75 ? 0.75 : 1,
+})
 
 function keyOf(name: StoreName, value: unknown, key?: string): string {
   const path = KEY_PATH[name]
@@ -75,30 +70,15 @@ function makeStore(raw: Backend, persistent: boolean): Store {
   const all = <T>(n: StoreName) => raw.all(n) as Promise<T[]>
   return {
     persistent,
-    raw,
-    getSettings: async () => withDefaults((await raw.get('settings', 'settings')) as Partial<Settings> | undefined),
+    getSettings: async () => withDefaults((await raw.get('settings', 'settings')) as (Partial<Settings> & { ui?: unknown }) | undefined),
     saveSettings: (s) => raw.put('settings', s, 'settings'),
     getProgress: async (id) => ((await raw.get('progress', id)) as Progress | undefined) ?? null,
     saveProgress: (p) => raw.put('progress', p),
-    lastProgress: async () => latest(await all<Progress>('progress')),
-    listProgress: async (lang) => (await all<Progress>('progress')).filter((p) => !lang || langOf(p.materialId) === lang),
+    deleteProgress: (id) => raw.delete('progress', id),
+    listProgress: async () => (await all<Progress>('progress')).sort((a, b) => b.updatedAt - a.updatedAt),
     getMaterial: async (id) => ((await raw.get('materials', id)) as Material | undefined) ?? null,
     saveMaterial: (m) => raw.put('materials', m),
-    listMaterials: async (lang) => byLang(await all<Material>('materials'), lang).sort((a, b) => b.createdAt - a.createdAt),
-    deleteMaterial: (id) => raw.delete('materials', id),
-    listWords: async (lang) => byLang(await all<Word>('words'), lang),
-    saveWord: (w) => raw.put('words', w),
-    deleteWord: (id) => raw.delete('words', id),
-    listReview: () => all<ReviewItem>('review'),
-    saveReview: (r) => raw.put('review', r),
-    deleteReview: (id) => raw.delete('review', id),
-    listStats: async (lang) => byLang(await all<StatRecord>('stats'), lang),
-    addStat: (r) => raw.put('stats', r),
-    listSaved: async (lang) => byLang(await all<SavedVideo>('saved'), lang).sort((a, b) => b.savedAt - a.savedAt),
-    saveVideo: (v) => raw.put('saved', v),
-    deleteSaved: (id) => raw.delete('saved', id),
-    getMeta: async <T,>(key: string) => (await raw.get('settings', `meta:${key}`)) as T | undefined,
-    setMeta: (key, value) => raw.put('settings', value, `meta:${key}`),
+    listMaterials: async (lang) => (await all<Material>('materials')).filter((m) => !lang || m.lang === lang).sort((a, b) => b.createdAt - a.createdAt),
   }
 }
 

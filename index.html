@@ -3,13 +3,46 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
-    <meta name="description" content="좋아하는 영상 대사로 외국어 타자와 키 누르는 법을 익히는 사이트" />
-    <title>언어 1급</title>
+    <meta name="theme-color" content="#f7f6f3" />
+    <meta name="application-name" content="자막핑" />
+    <meta name="apple-mobile-web-app-title" content="자막핑" />
+    <title>자막핑 · 유튜브 자막 따라 치며 배우는 외국어</title>
+    <meta
+      name="description"
+      content="자막핑은 유튜브 영상을 한 줄 듣고 한 줄 따라 치며 외국어를 배우는 무료 사이트입니다. 뜻과 누를 키를 함께 보여 줍니다. 영어·일본어·중국어·스페인어 등 40여 개 언어, 로그인 없이 PC와 휴대폰에서. Jamakping: learn languages by typing along with YouTube subtitles, free."
+    />
+    <!-- 검색·공유 미리보기. %SITE_URL% 은 빌드 때 실제 주소로 바뀐다(vite.config.ts 의 SITE_URL 한 곳만 고치면 된다) -->
+    <link rel="canonical" href="%SITE_URL%" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="자막핑" />
+    <meta property="og:title" content="자막핑 · 유튜브 한 줄 듣고, 한 줄 따라 치기" />
+    <meta property="og:description" content="좋아하는 영상의 자막을 따라 치며 외국어를 배워요. 뜻과 누를 키를 함께 보여 줍니다. 무료, 로그인 없음, 40여 개 언어." />
+    <meta property="og:url" content="%SITE_URL%" />
+    <meta property="og:image" content="%SITE_URL%og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:locale" content="ko_KR" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "자막핑",
+        "alternateName": ["Jamakping", "유튜브 자막 따라 치기"],
+        "url": "%SITE_URL%",
+        "applicationCategory": "EducationalApplication",
+        "operatingSystem": "Any",
+        "description": "유튜브 영상을 한 줄 듣고 한 줄 따라 치며 외국어를 배우는 무료 사이트",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "KRW" }
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>자막핑은 유튜브 영상을 한 줄 듣고 한 줄 따라 치며 외국어를 배우는 무료 사이트입니다. 쓰려면 자바스크립트를 켜 주세요.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

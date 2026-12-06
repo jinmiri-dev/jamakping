@@ -1,6 +1,6 @@
 /** 대본 원문 → 조각·읽기. 무거운 것(일본어 사전, 병음 사전)은 그 언어 대본을 넣을 때만 불러온다. */
-import type { Segmenter } from '../engine/import/edit'
-import type { Lang } from '../engine/lang'
+import type { Segmenter } from '../engine/import/material'
+import { htmlLangOf, isLatin, type AnyLang, type Lang } from '../engine/lang'
 import { buildJaSegments } from '../engine/reading/ja'
 import { buildPlainSegments } from '../engine/reading/plain'
 import { buildZhSegments } from '../engine/reading/zh'
@@ -22,7 +22,10 @@ const PINYIN_FIX: Record<string, string> = {
   变得: 'biàn de',
 }
 
-export async function loadSegmenter(lang: Lang): Promise<Segmenter> {
+/** 영문 자판으로 바로 칠 수 있는 글자뿐인가(악센트 글자가 있으면 누를 키를 알려 주지 않는다) */
+const PLAIN_KEYS = /^[\x20-\x7e]*$/
+
+export async function loadSegmenter(lang: AnyLang): Promise<Segmenter> {
   if (lang === 'ja') {
     const tokenize = await loadJaTokenizer()
     return (src) => buildJaSegments(src, tokenize)
@@ -40,18 +43,16 @@ export async function loadSegmenter(lang: Lang): Promise<Segmenter> {
     }
     return (src) => buildZhSegments(lang, src, (t) => pinyin(simp(t), { type: 'array', toneType: 'num', toneSandhi: false }))
   }
-  return (src) => buildPlainSegments(lang, src)
-}
-
-/**
- * 코스·예문처럼 문장이 정해진 재료: 일본어는 미리 만든 읽기를 쓴다(17MB 사전을 받지 않아 휴대폰에서도 바로 열림).
- * 한 줄이라도 없으면(문장을 바꾸고 읽기를 다시 만들지 않았으면) 사전으로 만든다.
- */
-export async function segmenterFor(lang: Lang, srcs: string[]): Promise<Segmenter> {
-  if (lang === 'ja') {
-    const { loadJaReadings, unpackSegments } = await import('../content/readings/pack')
-    const r = await loadJaReadings()
-    if (srcs.every((s) => r[s])) return (src) => (r[src] ? unpackSegments(r[src]) : [])
-  }
-  return loadSegmenter(lang)
+  if (lang === 'ko') return (await import('../engine/reading/ko')).buildKoSegments
+  if (lang === 'en' || lang === 'mn') return (src) => buildPlainSegments(lang, src)
+  // 그 밖의 말: 브라우저의 낱말 나누기(태국어처럼 띄어 쓰지 않는 말도 나눠 준다). 읽기는 원문 그대로
+  const words = new Intl.Segmenter(htmlLangOf(lang), { granularity: 'word' })
+  const latin = isLatin(lang)
+  return (src) =>
+    [...words.segment(src)].map(({ segment, isWordLike }) => ({
+      text: segment,
+      reading: segment,
+      isWord: !!isWordLike,
+      confident: latin && PLAIN_KEYS.test(segment),
+    }))
 }

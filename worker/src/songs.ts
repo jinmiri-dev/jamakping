@@ -5,7 +5,8 @@
 import type { Deps, Env } from './env'
 import { isoDuration } from './search'
 import * as OpenCC from 'opencc-js'
-import type { Cue, SrcLang } from './transcript'
+import type { AnyLang, Cue } from './transcript'
+import { scriptPattern } from '../../src/engine/langs'
 
 export interface VideoMeta {
   title: string
@@ -93,7 +94,7 @@ export function parseLrc(lrc: string): Cue[] {
 }
 
 /** 이 언어 글자인가(중국어는 한자면 되고, 간체·번체는 뒤에서 바꾼다) */
-export function scriptFits(text: string, lang: SrcLang): boolean {
+export function scriptFits(text: string, lang: AnyLang): boolean {
   const n = (re: RegExp) => text.match(re)?.length ?? 0
   const total = text.replace(/\s/g, '').length || 1
   switch (lang) {
@@ -111,6 +112,9 @@ export function scriptFits(text: string, lang: SrcLang): boolean {
       return n(/\p{Script=Hangul}/gu) / total > 0.4
     case 'en':
       return n(/[A-Za-z]/g) / total > 0.7
+    default:
+      // 그 밖의 말: 가사의 절반 가까이가 그 말의 글자
+      return n(scriptPattern(lang, 'gu')) / total > 0.4
   }
 }
 
@@ -127,7 +131,7 @@ interface LrcHit {
  * 노래 이름이 제목에 들어 있고, 길이가 영상과 거의 같거나(±8초) 영상이 조금 더 길고(뮤직비디오 앞뒤 장면, +45초까지),
  * 가사가 그 언어 글자다. 여럿이면 길이가 가장 가까운 것.
  */
-export async function findSong(deps: Deps, meta: VideoMeta, lang: SrcLang): Promise<Cue[] | null> {
+export async function findSong(deps: Deps, meta: VideoMeta, lang: AnyLang): Promise<Cue[] | null> {
   // 간체·번체가 달라도 같은 글자로 보고 비교한다
   const same = (s: string) => norm(toScript('zh', s))
   const hay = same(`${meta.title} ${meta.channel}`)

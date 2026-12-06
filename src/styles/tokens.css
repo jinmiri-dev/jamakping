@@ -1,40 +1,53 @@
-/* 디자인 토큰 — docs/프론트-설계.md 8장, 기획안 18장. 화면 코드는 숫자 대신 이 값만 쓴다. */
+/* 디자인 토큰. 화면 코드는 숫자 대신 이 값만 쓴다.
+   자막핑의 로고(크림색 키캡, 주황 재생 세모, 갈색 얼굴)에서 색을 가져왔다.
+   크림 종이 바탕에 짙은 갈색 글, 강조는 주황 하나만 쓴다(지금 칠 글자·누를 키·재생).
+   누를 수 있는 것은 키캡처럼 아래 모서리가 있고, 누르면 내려간다. */
 :root {
-  --ink: #111111;
-  --ink-2: #505050;
-  --ink-3: #767676;
-  --disabled: #999999;
-  --bg: #ffffff;
-  --line: #ebebeb;
-  --border: #dddddd;
-  --border-strong: #cfcfcf;
-  --soft: #f5f5f5;
-  --point: #ffe58a; /* 지금 칠 글자·키 한 곳에만 */
-  --ok: #1f57e6;
-  --warn: #8a5a00;
-  --success: #137333;
-  --error: #c62828;
+  --bg: #fbf5e6;
+  --surface: #fffdf7;
+  --ink: #2b2118;
+  --ink-2: #5f5244;
+  --ink-3: #766757;
+  --rest: #7d6d5c; /* 아직 안 친 글자 */
+  --line: #efe6d0;
+  --border: #dfd2b4;
+  --accent: #f08a24;
+  --accent-ink: #a85200; /* 밝은 바탕 위의 주황 글 */
+  --accent-soft: #fdebd3;
+  --accent-edge: #c96a10; /* 주황 키캡의 아래 모서리 */
+  --on-accent: #2b2118; /* 주황 위의 글(흰 글은 대비가 모자란다) */
+  --ok: #177245;
+  --video: #17120d; /* 영상 틀 */
+
+  /* 키캡 */
+  --key-top: #fdf4cf;
+  --key-base: #e6d08e;
+  --key-edge: #cdb98a;
+  --key-face: #7a4a21;
+  --key-cheek: #f6b39d;
+  --key-drop: 0 3px 0 var(--key-edge);
 
   --radius: 12px;
-  --radius-card: 16px;
-  --btn-h: 52px;
-  --btn-h-sub: 44px;
+  --radius-card: 18px;
   --tap: 44px;
 
   --fs-body: 16px;
   --fs-sub: 14px;
-  --fs-h1: 32px;
-  --fs-h2: 20px;
-  --gutter: 48px; /* 화면 좌우 여백(머리글과 본문이 같은 선) */
+  --fs-small: 13px;
+  --gutter: 40px;
 
-  --font-ui: 'Noto Sans KR', system-ui, sans-serif;
-  --font-logo: 'Jua', 'Noto Sans KR', sans-serif;
+  /* 'Segoe UI'·Roboto 를 한중일 글꼴과 system-ui 보다 앞에 둔다: 한중일 글꼴과 한국어 윈도우의
+     기본 글꼴(맑은 고딕)은 č·š·ά 같은 글자를 부호가 떨어진 모양으로 그려서,
+     체코어·그리스어·튀르키예어 등이 깨져 보인다. 이 두 글꼴에는 한중일 글자가 없어 그쪽은 그대로다 */
+  --font-ui: 'Noto Sans KR', 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans JP', 'Noto Sans SC', 'Noto Sans TC', system-ui, -apple-system, sans-serif;
+  /* 이름·큰 제목·숫자에 쓰는 둥근 글꼴(한글·라틴). 그 밖의 글자는 본문 글꼴로 넘어간다 */
+  --font-display: 'Jua', var(--font-ui);
+  --shadow: 0 1px 2px rgb(74 52 20 / 0.05), 0 10px 28px rgb(74 52 20 / 0.08);
 }
 
-@media (max-width: 599px) {
+@media (max-width: 719px) {
   :root {
     --fs-body: 15px;
-    --fs-h1: 24px;
     --gutter: 16px;
   }
 }

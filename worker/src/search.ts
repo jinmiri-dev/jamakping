@@ -3,6 +3,7 @@ import { cachedJson, putJson, sha } from './cache'
 import type { Deps, Env, Lang } from './env'
 import { ApiError, json, upstreamJson } from './http'
 import { LIMITS, quotaHeaders, takeQuota } from './quota'
+import { langInfo } from '../../src/engine/langs'
 
 export const TAGS = ['song', 'kids', 'drama', 'movie', 'variety', 'news', 'vlog', 'twister', 'work'] as const
 export type Tag = (typeof TAGS)[number]
@@ -16,8 +17,10 @@ export const TAG_QUERY: Record<Lang, Record<Tag, string>> = {
   mn: { song: 'дуу', kids: 'хүүхдийн дуу', drama: 'монгол кино', movie: 'кино', variety: 'шоу', news: 'мэдээ', vlog: 'влог', twister: 'түргэн хэллэг', work: 'ажлын ярилцлага' },
 }
 const RELEVANCE: Record<Lang, string> = { ja: 'ja', tw: 'zh-Hant', zh: 'zh-Hans', en: 'en', mn: 'mn' }
-const SONG_Q = /노래|가사|歌|lyric|song|\bmv\b|music|дуу|клип/i
-const REGION: Partial<Record<Lang, string>> = { tw: 'TW', ja: 'JP', mn: 'MN' }
+/** 검색 결과를 기울일 말: 다섯은 위 표, 그 밖은 목록의 두 글자 이름표 */
+const relevanceOf = (lang: string) => (RELEVANCE as Record<string, string>)[lang] ?? langInfo(lang).m2m ?? lang
+const SONG_Q = /노래|가사|歌|lyric|song|\bmv\b|music|дуу|клип|letra|canci[oó]n|chanson|paroles|lied|canzone|m[uú]sica|песня|пісня|bài hát|เพลง|lagu|lirik|أغنية|गाना|şarkı|piosenka/i
+const REGION: Record<string, string> = { tw: 'TW', ja: 'JP', mn: 'MN', ko: 'KR' }
 
 export interface VideoItem {
   videoId: string
@@ -48,9 +51,10 @@ interface VideosApi {
   items: { id: string; contentDetails?: { duration: string }; status?: { embeddable: boolean } }[]
 }
 
-export async function search(url: URL, lang: Lang, env: Env, deps: Deps): Promise<Response> {
+/** lang 은 목록의 어느 말이든. 태그만 보내는 것은 검색어 표가 있는 다섯 말에서만 되고, 그 밖은 검색어(q)를 함께 보낸다 */
+export async function search(url: URL, lang: string, env: Env, deps: Deps): Promise<Response> {
   const tag = url.searchParams.get('tag') as Tag | null
-  const q = (url.searchParams.get('q') ?? '').trim().slice(0, 100) || (tag && TAGS.includes(tag) ? TAG_QUERY[lang][tag] : '')
+  const q = (url.searchParams.get('q') ?? '').trim().slice(0, 100) || (tag && TAGS.includes(tag) ? ((TAG_QUERY as Record<string, Record<Tag, string>>)[lang]?.[tag] ?? '') : '')
   if (!q) throw new ApiError('BAD_REQUEST', '검색어(q)나 태그(tag)가 필요해요.')
   const page = url.searchParams.get('pageToken') ?? ''
   const key = `search:${lang}:${tag ?? '-'}:${await sha(q, 'SHA-1')}:${page || '1'}`
@@ -65,7 +69,7 @@ export async function search(url: URL, lang: Lang, env: Env, deps: Deps): Promis
   const s = new URL('https://www.googleapis.com/youtube/v3/search')
   const params: Record<string, string> = {
     part: 'snippet', type: 'video', maxResults: '12', q, videoEmbeddable: 'true',
-    safeSearch: 'strict', relevanceLanguage: RELEVANCE[lang], key: env.YOUTUBE_API_KEY,
+    safeSearch: 'strict', relevanceLanguage: relevanceOf(lang), key: env.YOUTUBE_API_KEY,
   }
   // 노래는 자막이 없어도 공개 가사로 연습할 수 있어 자막 조건을 뺀다
   if (!(tag === 'song' || SONG_Q.test(q))) params.videoCaption = 'closedCaption'
