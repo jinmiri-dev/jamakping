@@ -146,7 +146,7 @@ export async function findSong(deps: Deps, meta: VideoMeta, lang: AnyLang): Prom
     u.searchParams.set('q', q)
     let list: LrcHit[]
     try {
-      const res = await deps.fetch(u, { signal: AbortSignal.timeout(7000), headers: { 'user-agent': 'language-grade1 (https://github.com/jinmiri-dev/chiikawa-language-typing)' } })
+      const res = await deps.fetch(u, { signal: AbortSignal.timeout(7000), headers: { 'user-agent': 'language-grade1 (https://github.com/jinmiri-dev/jamakping)' } })
       if (!res.ok) continue
       list = (await res.json()) as LrcHit[]
     } catch {

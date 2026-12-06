@@ -8,7 +8,7 @@ import { analyticsToken, injectAnalytics, injectCsp } from './build/csp.ts'
  * (주소 표시·검색용 meta·사이트맵이 모두 이 값을 쓴다).
  */
 const ORIGIN = 'https://jinmiri-dev.github.io'
-const BASE = '/chiikawa-language-typing/'
+const BASE = '/jamakping/'
 const SITE_URL = ORIGIN + BASE
 
 /**

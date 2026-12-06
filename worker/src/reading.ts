@@ -11,7 +11,7 @@ import { json } from './http'
 import { cleanKo, fillMissingKo, KO_VERSION, leadSentences, type Article } from './news'
 import { toScript } from './songs'
 
-const UA = { 'user-agent': 'language-grade1 study site (+https://github.com/jinmiri-dev/chiikawa-language-typing)' }
+const UA = { 'user-agent': 'language-grade1 study site (+https://github.com/jinmiri-dev/jamakping)' }
 const HOST: Record<Lang, string> = { en: 'en', ja: 'ja', zh: 'zh', tw: 'zh', mn: 'mn' }
 const dayOf = (now: number) => new Date(now + 9 * 3600_000).toISOString().slice(0, 10)
 

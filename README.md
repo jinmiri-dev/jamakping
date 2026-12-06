@@ -1,10 +1,10 @@
 # 자막핑
 
-## [▶ 자막핑 바로 열기](https://jinmiri-dev.github.io/chiikawa-language-typing/)
+## [▶ 자막핑 바로 열기](https://jinmiri-dev.github.io/jamakping/)
 
 설치도 로그인도 없습니다. 위 링크를 누르면 브라우저에서 바로 시작합니다. PC와 휴대폰에서 모두 되고 무료입니다.
 
-[![자막핑: 유튜브 한 줄 듣고, 한 줄 따라 치기](public/og.png)](https://jinmiri-dev.github.io/chiikawa-language-typing/)
+[![자막핑: 유튜브 한 줄 듣고, 한 줄 따라 치기](public/og.png)](https://jinmiri-dev.github.io/jamakping/)
 
 유튜브 영상을 **한 줄 듣고, 한 줄 따라 치며** 외국어를 배우는 사이트입니다(자막 + 타이핑). 줄마다 뜻과 누를 키를 함께 보여 주고, 내 언어와 배울 언어를 49개 언어 가운데서 자유롭게 고릅니다. 기록은 이 브라우저에만 저장됩니다.
 

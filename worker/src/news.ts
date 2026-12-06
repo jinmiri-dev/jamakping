@@ -92,7 +92,7 @@ export function leadSentences(text: string, max = 6): string[] {
   return parts.filter((s) => s.length >= 6 && s.length <= 220).slice(0, max)
 }
 
-const UA = { 'user-agent': 'Mozilla/5.0 (language-grade1 study site; +https://github.com/jinmiri-dev/chiikawa-language-typing)' }
+const UA = { 'user-agent': 'Mozilla/5.0 (language-grade1 study site; +https://github.com/jinmiri-dev/jamakping)' }
 const dayOf = (now: number) => new Date(now + 9 * 3600_000).toISOString().slice(0, 10)
 
 /** 하나로 섞인 피드의 기사 분야를 AI 로 고른다(못 하면 etc) */
