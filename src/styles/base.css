@@ -343,6 +343,19 @@ li {
   color: var(--ink-2);
   font-size: var(--fs-sub);
 }
+/* 가운데 안내 화면(못 찾음·실패)의 글과 단추 */
+.center-msg {
+  max-width: 30em;
+  font-size: 18px;
+  font-weight: 500;
+  text-wrap: balance;
+}
+.center-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
 
 /* 내 언어 고르기 */
 .my-lang {
@@ -361,4 +374,23 @@ li {
   .my-lang span {
     display: none;
   }
+}
+
+/* 손가락으로 누르는 기기에서는 작은 단추도 44px(잘못 누르지 않게) */
+@media (pointer: coarse) {
+  .chip,
+  .btn-small {
+    min-height: var(--tap);
+  }
+  .ui-lang {
+    height: var(--tap);
+  }
+}
+/* 두 번 누르면 확대되는 동작을 끄면 누름이 바로 먹는다 */
+a,
+button,
+select,
+label,
+textarea {
+  touch-action: manipulation;
 }

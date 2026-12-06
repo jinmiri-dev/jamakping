@@ -1,5 +1,5 @@
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react'
-import { command, embedUrl, PLAYER_ORIGIN, segmentDone } from './youtubeEmbed'
+import { command, embedUrl, isContent, PLAYER_ORIGIN, segmentDone } from './youtubeEmbed'
 
 export interface PlayerHandle {
   /** 줄 구간만 재생하고 끝에서 멈춘다. 멈추면(또는 다른 구간을 틀면) 풀린다. */
@@ -11,11 +11,47 @@ export interface PlayerHandle {
 }
 
 /** 영상 (기획안 10장): 지금 줄 구간만 재생. 휴대폰에서는 작게. */
-export default function YouTubePlayer({ videoId, title, ref, onTime }: { videoId: string; title: string; ref?: Ref<PlayerHandle>; onTime?: (t: number) => void }) {
+export default function YouTubePlayer({
+  videoId,
+  title,
+  ref,
+  onTime,
+  onWaiting,
+}: {
+  videoId: string
+  title: string
+  ref?: Ref<PlayerHandle>
+  onTime?: (t: number) => void
+  /** 틀어 달라고 했는데 영상이 아직 안 나온다(광고가 먼저 나올 때). 영상이 나오면 false */
+  onWaiting?: (waiting: boolean) => void
+}) {
   const onTimeRef = useRef(onTime)
+  const onWaitingRef = useRef(onWaiting)
   useEffect(() => {
     onTimeRef.current = onTime
-  }, [onTime])
+    onWaitingRef.current = onWaiting
+  }, [onTime, onWaiting])
+  /** 플레이어가 마지막으로 알려 준 상태(-1 시작 전·광고, 1 재생, 2 멈춤, 3 버퍼링). 못 받았으면 null */
+  const state = useRef<number | null>(null)
+  /** 틀어 달라고 한 뒤인가(멈추면 풀린다) */
+  const wanted = useRef(false)
+  const waitTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const waiting = useRef(false)
+  const setWaiting = (w: boolean) => {
+    if (waiting.current === w) return
+    waiting.current = w
+    onWaitingRef.current?.(w)
+  }
+  /** 틀었는데 1.5초가 지나도 영상이 안 나오면 기다리는 중이라고 알린다(보통은 0.5초 안에 나온다) */
+  const watchStart = () => {
+    clearTimeout(waitTimer.current)
+    if (!wanted.current || isContent(state.current)) return setWaiting(false)
+    waitTimer.current = setTimeout(() => wanted.current && !isContent(state.current) && setWaiting(true), 1500)
+  }
+  const want = (w: boolean) => {
+    wanted.current = w
+    watchStart()
+  }
   const frame = useRef<HTMLIFrameElement>(null)
   const endAt = useRef<number | null>(null)
   const done = useRef<(() => void) | null>(null)
@@ -38,10 +74,20 @@ export default function YouTubePlayer({ videoId, title, ref, onTime }: { videoId
       send(command('playVideo'))
       // 재생 전에 받은 빠르기를 무시하는 경우가 있어 재생 직후 한 번 더
       setTimeout(() => send(command('setPlaybackRate', [rate])), 300)
+      want(true)
       return new Promise<void>((resolve) => {
         done.current = resolve
-        // 플레이어가 시각을 못 알려 줘도 멈춰 서지 않게 구간 길이만큼 뒤에 푼다
-        setTimeout(() => done.current === resolve && finish(), ((end - start) / rate + 3) * 1000)
+        // 플레이어가 시각을 못 알려 줘도 멈춰 서지 않게 구간 길이만큼 뒤에 푼다.
+        // 광고가 도는 동안은 세지 않는다(광고가 끝나야 그 줄이 나온다). 그래도 3분이 지나면 푼다.
+        let left = ((end - start) / rate + 3) * 1000
+        const began = Date.now()
+        const timer = setInterval(() => {
+          if (done.current !== resolve) return clearInterval(timer)
+          if (isContent(state.current) || Date.now() - began > 180_000) left -= 500
+          if (left > 0) return
+          clearInterval(timer)
+          finish()
+        }, 500)
       })
     },
     playFrom(start) {
@@ -49,6 +95,7 @@ export default function YouTubePlayer({ videoId, title, ref, onTime }: { videoId
       endAt.current = null
       send(command('seekTo', [start, true]))
       send(command('playVideo'))
+      want(true)
     },
     setRate(rate) {
       send(command('setPlaybackRate', [rate]))
@@ -57,13 +104,14 @@ export default function YouTubePlayer({ videoId, title, ref, onTime }: { videoId
       finish()
       endAt.current = null
       send(command('pauseVideo'))
+      want(false)
     },
   }))
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== PLAYER_ORIGIN || typeof e.data !== 'string') return
-      let data: { event?: string; info?: { currentTime?: number } }
+      let data: { event?: string; info?: { currentTime?: number; playerState?: number } }
       try {
         data = JSON.parse(e.data)
       } catch {
@@ -73,6 +121,13 @@ export default function YouTubePlayer({ videoId, title, ref, onTime }: { videoId
         ready.current = true
         queue.current.splice(0).forEach(post)
       }
+      const ps = data.info?.playerState
+      if (typeof ps === 'number' && ps !== state.current) {
+        state.current = ps
+        watchStart()
+      }
+      // 광고가 도는 동안 오는 시각은 광고의 시각이다. 영상 시각으로 쓰지 않는다
+      if (!isContent(state.current)) return
       const t = data.info?.currentTime
       if (typeof t === 'number') onTimeRef.current?.(t)
       if (endAt.current !== null && typeof t === 'number' && segmentDone(t, endAt.current)) {
@@ -91,6 +146,7 @@ export default function YouTubePlayer({ videoId, title, ref, onTime }: { videoId
     return () => {
       window.removeEventListener('message', onMessage)
       clearInterval(hello)
+      clearTimeout(waitTimer.current)
     }
   }, [])
 

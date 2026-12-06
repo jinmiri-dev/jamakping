@@ -100,6 +100,9 @@ export interface Text {
   otherVideo: string
   loading: string
   notFound: string
+  retry: string
+  /** 틀었는데 영상이 아직 안 나올 때(광고가 먼저 나오는 경우) */
+  adWait: string
 }
 
 const ko: Text = {
@@ -200,6 +203,8 @@ const ko: Text = {
   otherVideo: '다른 영상 고르기',
   loading: '연습을 준비하고 있어요…',
   notFound: '페이지를 찾을 수 없어요.',
+  retry: '다시 시도',
+  adWait: '영상이 시작되기를 기다리고 있어요. 광고가 나오면 끝난 뒤에 이어서 재생돼요.',
 }
 
 const en: Text = {
@@ -300,6 +305,8 @@ const en: Text = {
   otherVideo: 'Choose another video',
   loading: 'Getting ready…',
   notFound: 'Page not found.',
+  retry: 'Try again',
+  adWait: 'Waiting for the video to start. If an ad is playing, the video continues after it ends.',
 }
 
 const ja: Text = {
@@ -400,6 +407,8 @@ const ja: Text = {
   otherVideo: 'ほかの動画をえらぶ',
   loading: '準備しています…',
   notFound: 'ページが見つかりません。',
+  retry: 'もう一度試す',
+  adWait: '動画が始まるのを待っています。広告が流れているときは、終わったあとに続きが再生されます。',
 }
 
 const zh: Text = {
@@ -500,6 +509,8 @@ const zh: Text = {
   otherVideo: '选择其他视频',
   loading: '正在准备…',
   notFound: '找不到页面。',
+  retry: '重试',
+  adWait: '正在等待视频开始。如果正在播放广告，广告结束后会继续播放。',
 }
 
 const tw: Text = {
@@ -600,6 +611,8 @@ const tw: Text = {
   otherVideo: '選擇其他影片',
   loading: '正在準備…',
   notFound: '找不到頁面。',
+  retry: '重試',
+  adWait: '正在等待影片開始。如果正在播放廣告，廣告結束後會繼續播放。',
 }
 
 const mn: Text = {
@@ -700,6 +713,8 @@ const mn: Text = {
   otherVideo: 'Өөр бичлэг сонгох',
   loading: 'Бэлдэж байна…',
   notFound: 'Хуудас олдсонгүй.',
+  retry: 'Дахин оролдох',
+  adWait: 'Бичлэг эхлэхийг хүлээж байна. Зар гарч байвал дууссаны дараа үргэлжилнэ.',
 }
 
 export const TEXT: Record<Lang, Text> = { ko, en, ja, zh, tw, mn }

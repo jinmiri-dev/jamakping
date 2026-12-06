@@ -238,3 +238,17 @@
   font-weight: 500;
   cursor: pointer;
 }
+
+/* 찾는 중·여는 중·실패 안내: 목록 아래쪽 영상을 눌러도 보이게 화면 위에 붙여 둔다
+   (처음 여는 영상은 30초쯤 걸리는데, 안내가 목록 맨 위에만 있으면 멈춘 것처럼 보인다) */
+.videos-status {
+  position: sticky;
+  top: 8px;
+  z-index: 3;
+  box-shadow: 0 6px 16px rgb(43 33 24 / 0.12);
+}
+@media (pointer: coarse) {
+  .videos-lang select {
+    height: var(--tap);
+  }
+}

@@ -951,3 +951,19 @@
     scroll-margin-top: 40vh;
   }
 }
+
+/* 틀었는데 영상이 아직 안 나올 때(광고가 먼저 나오는 경우)의 안내 */
+.video-wait {
+  text-align: center;
+}
+/* 손가락으로 누르는 기기: 다시 듣기 단추는 그림 크기는 두고 누르는 자리만 44px 로 넓힌다 */
+@media (pointer: coarse) {
+  .row-now > .row-play {
+    position: relative;
+  }
+  .row-now > .row-play::after {
+    content: '';
+    position: absolute;
+    inset: -6px;
+  }
+}

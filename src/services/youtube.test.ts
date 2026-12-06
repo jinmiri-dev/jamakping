@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { memoryStore } from './storage'
-import { openVideo, videoMaterialId } from './youtube'
+import { openVideo, parseVideoMaterialId, videoMaterialId } from './youtube'
 import * as api from './api'
 
 vi.mock('./api', async (orig) => ({ ...(await orig<typeof import('./api')>()), getTranscript: vi.fn(), getLyrics: vi.fn() }))
@@ -47,4 +47,15 @@ test('한국어 영상은 가사·자막을 배우는 사람의 말 뜻과 함�
   expect(api.getTranscript).not.toHaveBeenCalled()
   // 뜻을 보는 말이 다르면 다른 재료
   expect(videoMaterialId('ko', 'vvvvvvvvvvv', 'ja')).not.toBe(m.id)
+})
+
+test('재료 id 에서 영상과 말 짝을 되찾는다(다른 기기에서 주소만으로 열 때)', () => {
+  expect(parseVideoMaterialId(videoMaterialId('ja', 'vvvvvvvvvvv'))).toEqual({ lang: 'ja', to: 'ko', videoId: 'vvvvvvvvvvv' })
+  expect(parseVideoMaterialId(videoMaterialId('ko', 'vvvvvvvvvvv', 'en'))).toEqual({ lang: 'ko', to: 'en', videoId: 'vvvvvvvvvvv' })
+  expect(parseVideoMaterialId(videoMaterialId('de', 'a-b_c123XYZ', 'ko'))).toEqual({ lang: 'de', to: 'ko', videoId: 'a-b_c123XYZ' })
+  // 영상 재료가 아니거나 모양이 틀리면 null
+  expect(parseVideoMaterialId('en-AAAAAAAAAAA')).toBeNull()
+  expect(parseVideoMaterialId('xx-yvvvvvvvvvvv')).toBeNull()
+  expect(parseVideoMaterialId('ja-yshort')).toBeNull()
+  expect(parseVideoMaterialId('sample-1')).toBeNull()
 })

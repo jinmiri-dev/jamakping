@@ -15,3 +15,10 @@ export function command(func: 'playVideo' | 'pauseVideo' | 'seekTo' | 'setPlayba
 
 /** 구간 끝에 다다랐나(알림 간격 때문에 0.2초 일찍 멈춘다) */
 export const segmentDone = (currentTime: number, end: number) => currentTime >= end - 0.2
+
+/**
+ * 플레이어가 알려 준 시각이 영상의 시각인가.
+ * 광고가 도는 동안 플레이어 상태는 -1(시작 전)로 남고 시각은 광고의 시각이 온다. 그 시각으로 줄을 넘기거나 멈추면 광고가 멈춰 선다.
+ * 5 는 불러만 온 상태. 상태를 한 번도 못 받았으면(null) 예전처럼 믿는다.
+ */
+export const isContent = (playerState: number | null) => playerState !== -1 && playerState !== 5

@@ -186,12 +186,12 @@ export default function Videos({ lang }: { lang: AnyLang }) {
 
         {!workerOrigin() && <p className="notice">{t.errors.notConnected}</p>}
         {error && (
-          <p className="notice" role="alert">
+          <p className="notice videos-status" role="alert">
             {error}
           </p>
         )}
         {busy && (
-          <p className="busy" role="status">
+          <p className="notice videos-status" role="status">
             {busy}
           </p>
         )}

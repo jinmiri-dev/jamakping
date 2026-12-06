@@ -15,9 +15,12 @@ import { DEFAULT_LAYOUT, getLayout, keySteps, LAYOUT_LABEL, layoutsFor, mnPcChar
 import { chipOf, guideFlow, isTailStep, keyIdOfCode, remainingSeg, stepSpeech } from '../../engine/layouts/guide'
 import { perMinute, sessionStats } from '../../engine/stats/speed'
 import { STUDY_MODES, type LayoutId, type Line, type LineResult, type Material, type Progress, type Segment } from '../../engine/types'
+import { errorKind, type ErrorKind } from '../../i18n'
+import { failureCode, workerOrigin } from '../../services/api'
 import { dictionaryUrl, lookupForm, wordMeaning } from '../../services/meaning'
 import { speak, stopSpeaking } from '../../services/speech'
 import { fillLines } from '../../services/translate'
+import { openVideo, parseVideoMaterialId } from '../../services/youtube'
 import { syncStep } from '../../services/youtubeSync'
 import { lineRecorder } from './lineRecorder'
 import './Study.css'
@@ -77,10 +80,28 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 export default function Study({ materialId }: { materialId: string }) {
   const { store, t } = useApp()
   const [loaded, setLoaded] = useState<{ material: Material | null; initial: Progress | null } | undefined>(undefined)
+  /** 주소만으로 여는 중(다른 기기에서 받은 주소) */
+  const [fetching, setFetching] = useState(false)
+  const [failed, setFailed] = useState<ErrorKind | ''>('')
+  const [tryNo, setTryNo] = useState(0)
+  /** 주소가 가리키는 영상(영상 재료가 아니면 null) */
+  const video = useMemo(() => parseVideoMaterialId(materialId), [materialId])
   useEffect(() => {
     let alive = true
-    void Promise.all([store.getMaterial(materialId), store.getProgress(materialId)]).then(async ([material, initial]) => {
+    void Promise.all([store.getMaterial(materialId), store.getProgress(materialId)]).then(async ([found, initial]) => {
       if (!alive) return
+      let material = found
+      // 이 브라우저에 없는 영상: 주소의 영상 번호로 자막과 뜻을 새로 받는다(친구에게 받은 주소, PC 에서 보던 영상을 휴대폰에서)
+      if (!material && video && workerOrigin()) {
+        setFetching(true)
+        try {
+          material = await openVideo(store, video.lang, video.videoId, undefined, video.to)
+        } catch (e) {
+          if (alive) setFailed(errorKind(failureCode(e)))
+        }
+        if (!alive) return
+        setFetching(false)
+      }
       setLoaded({ material, initial })
       // 뜻이 빠진 줄(서버 번역 하루 한도로 못 채운 줄)은 크롬·엣지의 기기 번역으로 채운다
       if (!material || material.lines.every((l) => l.ko)) return
@@ -94,7 +115,7 @@ export default function Study({ materialId }: { materialId: string }) {
     return () => {
       alive = false
     }
-  }, [store, materialId])
+  }, [store, materialId, video, tryNo])
 
   if (loaded === undefined)
     return (
@@ -103,7 +124,7 @@ export default function Study({ materialId }: { materialId: string }) {
         <main className="center">
           <Mascot mood="idle" className="mascot mascot-md" />
           <p className="busy" role="status">
-            {t.loading}
+            {fetching ? t.openingSlow : t.loading}
           </p>
         </main>
       </div>
@@ -112,13 +133,41 @@ export default function Study({ materialId }: { materialId: string }) {
   if (!material || !material.lines.length)
     return (
       <div className="page">
-        <TopBar back="#/" />
+        <TopBar back={video ? href({ name: 'videos', lang: video.lang }) : '#/'} />
         <main className="center">
           <Mascot mood="oops" className="mascot mascot-md" />
-          <h1 className="display">{t.notFound}</h1>
-          <a className="btn" href="#/">
-            {t.home}
-          </a>
+          {/* 영상을 받다가 실패했으면 까닭과 다시 할 길을 보여 준다 */}
+          {failed || material ? (
+            <p className="center-msg" role="alert">
+              {failed ? t.errors[failed] : t.errors.noTrack}
+            </p>
+          ) : (
+            <h1 className="display">{t.notFound}</h1>
+          )}
+          <div className="center-actions">
+            {failed && failed !== 'noTrack' && failed !== 'blocked' && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  setLoaded(undefined)
+                  setFailed('')
+                  setTryNo((n) => n + 1)
+                }}
+              >
+                {t.retry}
+              </button>
+            )}
+            {video ? (
+              <a className="btn" href={href({ name: 'videos', lang: video.lang })}>
+                {t.otherVideo}
+              </a>
+            ) : (
+              <a className="btn" href="#/">
+                {t.home}
+              </a>
+            )}
+          </div>
         </main>
       </div>
     )
@@ -159,6 +208,8 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
   const [word, setWord] = useState<{ at: number; text: string; reading?: string; meaning: string | null | undefined } | null>(null)
   const [inputFocused, setInputFocused] = useState(false)
   const [now, setNow] = useState(() => Date.now())
+  /** 틀었는데 영상이 아직 안 나온다(광고가 먼저 나올 때) */
+  const [videoWait, setVideoWait] = useState(false)
   // 영상과 줄 시간 맞추기(가사 저장소의 가사는 뮤직비디오와 조금 어긋날 수 있다). 재료에 저장해 다음에도 쓴다
   const [offset, setOffset] = useState(material.timeOffset ?? 0)
 
@@ -896,11 +947,16 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
       />
       <main className="wrap study-grid">
         <aside className="study-side">
-          {material.youtubeId && <YouTubePlayer ref={player} videoId={material.youtubeId} title={material.title} onTime={onVideoTime} />}
+          {material.youtubeId && <YouTubePlayer ref={player} videoId={material.youtubeId} title={material.title} onTime={onVideoTime} onWaiting={setVideoWait} />}
           {phase === 'type' && guidePanel}
           {phase === 'type' && side}
         </aside>
         <div className="study-main">
+          {videoWait && (phase === 'type' || phase === 'watch') && (
+            <p className="notice video-wait" role="status">
+              {t.adWait}
+            </p>
+          )}
           {phase === 'setup' && setup}
           {phase === 'watch' && watch}
           {phase === 'type' && (

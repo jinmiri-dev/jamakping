@@ -22,7 +22,9 @@ export default function TopBar({ back, title }: { back?: string; title?: ReactNo
           )}
           <a className="brand" href="#/">
             <Mascot className="brand-mark" />
-            <span className="brand-name">{ui === 'ko' ? BRAND : BRAND_LATIN}</span>
+            <span className="brand-name" translate="no">
+              {ui === 'ko' ? BRAND : BRAND_LATIN}
+            </span>
           </a>
           {title ?? <span className="brand-tag">{t.tagline}</span>}
         </div>
