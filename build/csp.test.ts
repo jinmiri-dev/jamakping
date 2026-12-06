@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { buildCsp, injectCsp } from './csp.ts'
+import { buildCsp, injectAnalytics, injectCsp } from './csp.ts'
 
 const csp = buildCsp()
 const directive = (name: string) => csp.split(';').map((d) => d.trim()).find((d) => d.startsWith(name + ' '))
@@ -33,4 +33,25 @@ test('빌드 결과 html의 head 맨 앞에 meta로 넣는다', () => {
 test('중계 함수 목소리(mp3)를 재생할 수 있게 media-src 에도 Worker 주소', () => {
   const csp = buildCsp({ workerOrigin: 'https://language-grade1.x.workers.dev' })
   expect(csp).toContain("media-src 'self' blob: https://language-grade1.x.workers.dev")
+})
+
+test('방문자 집계를 켜면 그 스크립트 하나와 보내는 곳만 더 허용한다', () => {
+  const on = buildCsp({ analytics: true })
+  expect(on).toContain("script-src 'self' https://static.cloudflareinsights.com/beacon.min.js;")
+  expect(on).toContain("connect-src 'self' https://cloudflareinsights.com")
+  expect(buildCsp()).not.toContain('cloudflareinsights')
+})
+
+test('집계 스크립트는 토큰이 있을 때만 body 끝에 넣는다', () => {
+  const html = '<html><head></head><body><div id="root"></div></body></html>'
+  expect(injectAnalytics(html)).toBe(html)
+  expect(injectAnalytics(html, '  ')).toBe(html)
+  const out = injectAnalytics(html, 'abc123def456abc123def456abc123de')
+  expect(out).toContain(`data-cf-beacon='{"token": "abc123def456abc123def456abc123de"}'></script>`)
+  expect(out.indexOf('beacon.min.js')).toBeLessThan(out.indexOf('</body>'))
+})
+
+test('모양이 이상한 토큰은 html 에 끼워 넣지 않는다', () => {
+  const html = '<html><head></head><body></body></html>'
+  expect(injectAnalytics(html, `x"}'></script><script>alert(1)</script>`)).toBe(html)
 })

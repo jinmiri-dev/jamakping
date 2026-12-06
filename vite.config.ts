@@ -1,7 +1,7 @@
 /// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
-import { injectCsp } from './build/csp.ts'
+import { analyticsToken, injectAnalytics, injectCsp } from './build/csp.ts'
 
 /**
  * 사이트가 올라가는 곳. 저장소 이름이나 도메인을 바꾸면 여기 두 줄만 고친다
@@ -11,12 +11,16 @@ const ORIGIN = 'https://jinmiri-dev.github.io'
 const BASE = '/chiikawa-language-typing/'
 const SITE_URL = ORIGIN + BASE
 
-/** 배포용 빌드에만 CSP meta를 넣는다(개발 서버는 HMR 때문에 제외). */
+/**
+ * 배포용 빌드에만 CSP meta를 넣는다(개발 서버는 HMR 때문에 제외).
+ * 방문자 집계(Cloudflare Web Analytics)는 CF_WEB_ANALYTICS_TOKEN 이 있을 때만 넣는다.
+ */
 function cspPlugin(): Plugin {
+  const token = analyticsToken(process.env.CF_WEB_ANALYTICS_TOKEN)
   return {
     name: 'language-grade1-csp',
     apply: 'build',
-    transformIndexHtml: (html) => injectCsp(html, { workerOrigin: process.env.VITE_WORKER_ORIGIN }),
+    transformIndexHtml: (html) => injectAnalytics(injectCsp(html, { workerOrigin: process.env.VITE_WORKER_ORIGIN, analytics: !!token }), token),
   }
 }
 
