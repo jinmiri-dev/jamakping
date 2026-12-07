@@ -4,7 +4,7 @@ import { href } from '../../app/routes'
 import TopBar from '../../components/TopBar'
 import { tagQuery } from '../../content/tagQueries'
 import { PICK_KINDS, picksFor } from '../../content/youtubePicks'
-import { ALL_LANGS, autonym, htmlLangOf, isForeign, langLabel, meaningLang, type AnyLang } from '../../engine/lang'
+import { ALL_LANGS, autonym, htmlLangOf, isAnyLang, isForeign, langLabel, meaningLang, type AnyLang } from '../../engine/lang'
 import type { Material } from '../../engine/types'
 import { errorKind, SEARCH_TAGS, type SearchTag } from '../../i18n'
 import { failureCode, searchVideos, workerOrigin, type VideoItem } from '../../services/api'
@@ -144,7 +144,8 @@ export default function Videos({ lang }: { lang: AnyLang }) {
           {/* 배울 말 바꾸기: 목록의 모든 말 */}
           <label className="videos-lang">
             <span>{t.learnLang}</span>
-            <select value={lang} onChange={(e) => window.location.assign(href({ name: 'videos', lang: e.target.value }))}>
+            {/* 목록에 있는 말일 때만 옮겨 간다(화면에서 온 값을 주소에 그대로 쓰지 않는다) */}
+            <select value={lang} onChange={(e) => isAnyLang(e.target.value) && window.location.assign(href({ name: 'videos', lang: e.target.value }))}>
               {ALL_LANGS.filter((l) => l.code !== settings.native || l.code === lang).map((l) => (
                 <option key={l.code} value={l.code}>
                   {autonym(l.code)} · {langLabel(l.code, settings.native)}

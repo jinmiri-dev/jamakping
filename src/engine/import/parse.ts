@@ -119,7 +119,13 @@ function fromSubtitles(text: string, lang: Lang): Cue[] {
     const src: string[] = []
     const ko: string[] = []
     for (const raw of lines.slice(ti + 1)) {
-      const l = raw.replace(/<[^>]+>/g, '').trim()
+      // 꺾쇠 태그 지우기: 한 번 지운 자리에 다시 태그 모양이 생길 수 있어 더 안 지워질 때까지 되풀이한다
+      let l = raw
+      for (let prev = ''; prev !== l; ) {
+        prev = l
+        l = l.replace(/<[^>]+>/g, '')
+      }
+      l = l.trim()
       if (!l) continue
       const [s, k] = splitMixed(l, lang)
       if (k !== undefined) {

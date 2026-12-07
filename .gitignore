@@ -25,6 +25,7 @@ dist-ssr
 
 # 언어 1급
 .env
+.dev.vars
 *.zip
 *.pdf
 spike-output/
