@@ -34,6 +34,9 @@ export default function YouTubePlayer({
   /** 플레이어가 마지막으로 알려 준 상태(-1 시작 전·광고, 1 재생, 2 멈춤, 3 버퍼링). 못 받았으면 null */
   const state = useRef<number | null>(null)
   /** 틀어 달라고 한 뒤인가(멈추면 풀린다) */
+  /** 광고가 도는 동안 마지막으로 받은 광고 시각과 그때(광고가 실제로 돌고 있는지 가린다) */
+  const adTime = useRef<number | null>(null)
+  const adSeen = useRef(0)
   const wanted = useRef(false)
   const waitTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const waiting = useRef(false)
@@ -83,7 +86,9 @@ export default function YouTubePlayer({
         const began = Date.now()
         const timer = setInterval(() => {
           if (done.current !== resolve) return clearInterval(timer)
-          if (isContent(state.current) || Date.now() - began > 180_000) left -= 500
+          // 광고는 시각이 계속 바뀌어 온다. 아무것도 안 오면 광고가 아니라 재생이 안 되는 것(자동 재생이 막힌 기기)이라 그냥 센다
+          const adRunning = !isContent(state.current) && Date.now() - adSeen.current < 2000
+          if (!adRunning || Date.now() - began > 180_000) left -= 500
           if (left > 0) return
           clearInterval(timer)
           finish()
@@ -127,8 +132,14 @@ export default function YouTubePlayer({
         watchStart()
       }
       // 광고가 도는 동안 오는 시각은 광고의 시각이다. 영상 시각으로 쓰지 않는다
-      if (!isContent(state.current)) return
       const t = data.info?.currentTime
+      if (!isContent(state.current)) {
+        if (typeof t === 'number' && t !== adTime.current) {
+          adTime.current = t
+          adSeen.current = Date.now()
+        }
+        return
+      }
       if (typeof t === 'number') onTimeRef.current?.(t)
       if (endAt.current !== null && typeof t === 'number' && segmentDone(t, endAt.current)) {
         endAt.current = null

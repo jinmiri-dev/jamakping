@@ -51,8 +51,11 @@ test('광고가 도는 동안: 광고 시각을 영상 시각으로 쓰지 않�
   await act(() => vi.advanceTimersByTimeAsync(2000))
   expect(onWaiting).toHaveBeenLastCalledWith(true)
 
-  // 줄 길이(4초)+3초가 한참 지나도 광고 중에는 끝났다고 하지 않는다
-  await act(() => vi.advanceTimersByTimeAsync(30_000))
+  // 줄 길이(4초)+3초가 한참 지나도 광고 중에는 끝났다고 하지 않는다(광고의 시각은 계속 온다)
+  for (let s = 0; s < 30; s++) {
+    tell({ currentTime: 27 + s })
+    await act(() => vi.advanceTimersByTimeAsync(1000))
+  }
   expect(done).toBe(false)
 
   // 광고가 끝나면 영상이 그 줄에서 나온다
@@ -83,6 +86,18 @@ test('플레이어가 시각을 못 알려 줘도 구간 길이만큼 뒤에는 
   await act(() => vi.advanceTimersByTimeAsync(4000))
   expect(done).toBe(false)
   await act(() => vi.advanceTimersByTimeAsync(1500))
+  expect(done).toBe(true)
+})
+
+test('틀었는데 아무 소식이 없을 때(자동 재생이 막힌 기기): 광고로 보지 않고 구간 길이만큼 뒤에 풀린다', async () => {
+  const { player } = setup()
+  tell({ playerState: -1, currentTime: 0 })
+  let done = false
+  void player.current!.playSegment(1, 3, 1).then(() => (done = true))
+  await act(() => vi.advanceTimersByTimeAsync(4000))
+  expect(done).toBe(false)
+  // 구간 길이(2초)+3초, 거기에 광고인지 지켜보는 2초를 더해도 8초 안에는 풀린다
+  await act(() => vi.advanceTimersByTimeAsync(4000))
   expect(done).toBe(true)
 })
 

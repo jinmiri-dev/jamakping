@@ -288,6 +288,8 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
     if (mode !== 'whole') void listen()
     inputRef.current?.focus({ preventScroll: true })
     if (device === 'mobile') rowRef.current?.scrollIntoView?.({ block: 'center' })
+    // PC 라도 창이 좁거나 낮으면 지금 줄이 영상 뒤나 화면 아래로 갈 수 있다. 다 보일 때는 움직이지 않는다
+    else rowRef.current?.scrollIntoView?.({ block: 'nearest' })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idx, phase, round])
 

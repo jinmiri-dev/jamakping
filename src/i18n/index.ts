@@ -136,7 +136,7 @@ const ko: Text = {
   kinds: { kids: '동요·동화', song: '노래', quote: '명언·이야기', news: '뉴스', movie: '영화·방송', vlog: '일상' },
   searching: '찾고 있어요…',
   opening: '자막을 가져오고 있어요…',
-  openingSlow: '처음 여는 영상이라 자막과 뜻을 준비하고 있어요. 30초쯤 걸려요.',
+  openingSlow: '처음 여는 영상이라 자막과 뜻을 준비하고 있어요. 30초쯤 걸리고, 긴 영상은 2~3분 걸릴 수 있어요.',
   recentEmpty: '아직 연 영상이 없어요. 추천에서 하나 골라 보세요.',
   noResults: '찾은 영상이 없어요. 다른 검색어로 찾아보세요.',
   errors: {
@@ -238,7 +238,7 @@ const en: Text = {
   kinds: { kids: 'Kids’ songs & stories', song: 'Songs', quote: 'Stories', news: 'News', movie: 'Movies & TV', vlog: 'Daily life' },
   searching: 'Searching…',
   opening: 'Getting the subtitles…',
-  openingSlow: 'First time for this video: getting the subtitles and meanings ready. It takes about 30 seconds.',
+  openingSlow: 'First time for this video: getting the subtitles and meanings ready. It takes about 30 seconds, and a long video can take 2 to 3 minutes.',
   recentEmpty: 'No videos opened yet. Pick one from Recommended.',
   noResults: 'No videos found. Try another search.',
   errors: {
@@ -340,7 +340,7 @@ const ja: Text = {
   kinds: { kids: '童謡・童話', song: '歌', quote: 'お話', news: 'ニュース', movie: '映画・番組', vlog: '日常' },
   searching: '探しています…',
   opening: '字幕を読み込んでいます…',
-  openingSlow: 'はじめて開く動画なので、字幕と意味を準備しています。30秒ほどかかります。',
+  openingSlow: 'はじめて開く動画なので、字幕と意味を準備しています。30秒ほど、長い動画は2〜3分かかることがあります。',
   recentEmpty: 'まだ開いた動画がありません。おすすめからえらんでみてください。',
   noResults: '動画が見つかりませんでした。ほかの言葉で検索してください。',
   errors: {
@@ -442,7 +442,7 @@ const zh: Text = {
   kinds: { kids: '儿歌·童话', song: '歌曲', quote: '故事', news: '新闻', movie: '电影·节目', vlog: '日常' },
   searching: '正在搜索…',
   opening: '正在读取字幕…',
-  openingSlow: '第一次打开这个视频，正在准备字幕和意思，大约需要30秒。',
+  openingSlow: '第一次打开这个视频，正在准备字幕和意思，大约需要30秒，较长的视频可能需要2到3分钟。',
   recentEmpty: '还没有打开过视频，先从推荐里选一个吧。',
   noResults: '没有找到视频，请换个关键词。',
   errors: {
@@ -544,7 +544,7 @@ const tw: Text = {
   kinds: { kids: '兒歌·童話', song: '歌曲', quote: '故事', news: '新聞', movie: '電影·節目', vlog: '日常' },
   searching: '正在搜尋…',
   opening: '正在讀取字幕…',
-  openingSlow: '第一次打開這部影片，正在準備字幕和意思，大約需要30秒。',
+  openingSlow: '第一次打開這部影片，正在準備字幕和意思，大約需要30秒，較長的影片可能需要2到3分鐘。',
   recentEmpty: '還沒有打開過影片，先從推薦裡選一部吧。',
   noResults: '找不到影片，請換個關鍵字。',
   errors: {
@@ -646,7 +646,7 @@ const mn: Text = {
   kinds: { kids: 'Хүүхдийн дуу·үлгэр', song: 'Дуу', quote: 'Түүх', news: 'Мэдээ', movie: 'Кино·нэвтрүүлэг', vlog: 'Өдөр тутам' },
   searching: 'Хайж байна…',
   opening: 'Хадмалыг уншиж байна…',
-  openingSlow: 'Энэ бичлэгийг анх нээж байгаа тул хадмал, утгыг бэлдэж байна. 30 секунд орчим болно.',
+  openingSlow: 'Энэ бичлэгийг анх нээж байгаа тул хадмал, утгыг бэлдэж байна. 30 секунд орчим, урт бичлэг 2-3 минут болж магадгүй.',
   recentEmpty: 'Нээсэн бичлэг алга. Санал болгосноос нэгийг сонгоорой.',
   noResults: 'Бичлэг олдсонгүй. Өөр үгээр хайгаарай.',
   errors: {
