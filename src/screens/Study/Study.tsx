@@ -23,6 +23,7 @@ import { fillLines } from '../../services/translate'
 import { openVideo, parseVideoMaterialId } from '../../services/youtube'
 import { syncStep } from '../../services/youtubeSync'
 import { lineRecorder } from './lineRecorder'
+import { followDelta, visibleBand } from './follow'
 import { placeIn, starredIndexes, stepIn, toggleStar } from './stars'
 import './Study.css'
 
@@ -210,6 +211,12 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
   /** 같은 줄을 다시 시작할 때(처음부터·공부법 바꾸기)도 줄 시작 동작을 다시 하게 */
   const [round, setRound] = useState(0)
   const [watchIdx, setWatchIdx] = useState(-1)
+  /** 듣는 화면에 온 까닭: 끝까지 듣고 치기(whole) 또는 마음에 드는 줄 고르기(pick) */
+  const [watchFor, setWatchFor] = useState<'whole' | 'pick'>('whole')
+  /** 줄 목록이 지금 나오는 줄을 따라 움직이는지(사람이 직접 굴리면 멈춘다) */
+  const [follow, setFollow] = useState(true)
+  /** 시작 화면에서 '마음에 드는 줄만 치기'를 골랐는지(별표한 줄이 있으면 처음부터 골라 둔다) */
+  const [pickChosen, setPickChosen] = useState(() => !!initial?.starred?.length)
   const [kbNote, setKbNote] = useState('')
   const [word, setWord] = useState<{ at: number; text: string; reading?: string; meaning: string | null | undefined } | null>(null)
   const [inputFocused, setInputFocused] = useState(false)
@@ -225,6 +232,8 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
   idxRef.current = idx
   const phaseRef = useRef(phase)
   phaseRef.current = phase
+  const watchForRef = useRef(watchFor)
+  watchForRef.current = watchFor
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const rowRef = useRef<HTMLDivElement>(null)
   const watchRef = useRef<HTMLOListElement>(null)
@@ -332,8 +341,8 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
       const last = material.lines[total - 1]
       if (at >= (last.end ?? Infinity) - 0.2) {
         player.current?.pause()
-        // 별표한 줄이 있으면 전체를 칠지 그 줄만 칠지 고르게 둔다(단추는 화면에 늘 보인다)
-        if (starredRef.current.length) return
+        // 줄을 고르러 왔거나 별표한 줄이 있으면 전체를 칠지 그 줄만 칠지 고르게 둔다(단추는 화면에 늘 보인다)
+        if (watchForRef.current === 'pick' || starredRef.current.length) return
         setRound((r) => r + 1)
         setPhase('type')
         return
@@ -346,10 +355,33 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
     if (step.pause) player.current?.pause()
     if (step.goTo !== undefined) setIdx(step.goTo)
   }
+  // 줄 목록이 지금 나오는 줄을 따라간다: 지금 줄을 보이는 영역 가운데로.
+  // 목록이 따로 굴러가는 상자면(넓은 화면) 목록만, 아니면(좁은 화면) 위에 붙은 영상과 아래에 붙은 단추를 뺀 창 가운데로
   useEffect(() => {
-    if (phase !== 'watch' || watchIdx < 0) return
-    watchRef.current?.children[watchIdx]?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
-  }, [phase, watchIdx])
+    if (phase !== 'watch' || watchIdx < 0 || !follow) return
+    const list = watchRef.current
+    const row = list?.children[watchIdx]
+    if (!list || !row) return
+    const r = row.getBoundingClientRect()
+    if (list.scrollHeight > list.clientHeight + 1) {
+      const box = list.getBoundingClientRect()
+      list.scrollBy?.({ top: followDelta({ rowTop: r.top, rowHeight: r.height, viewTop: box.top, viewBottom: box.bottom }), behavior: 'smooth' })
+      return
+    }
+    const band = visibleBand(document.querySelector('.yt-player'), list.parentElement?.querySelector('.watch-go') ?? null)
+    window.scrollBy?.({ top: followDelta({ rowTop: r.top, rowHeight: r.height, ...band }), behavior: 'smooth' })
+  }, [phase, watchIdx, follow])
+  // 듣는 동안 사람이 직접 굴리면 따라가기를 멈춘다(우리가 굴리는 것은 wheel·touchmove 를 내지 않는다)
+  useEffect(() => {
+    if (phase !== 'watch' || !follow) return
+    const stop = () => setFollow(false)
+    window.addEventListener('wheel', stop, { passive: true })
+    window.addEventListener('touchmove', stop, { passive: true })
+    return () => {
+      window.removeEventListener('wheel', stop)
+      window.removeEventListener('touchmove', stop)
+    }
+  }, [phase, follow])
 
   // ── 판정 ──────────────────────────────────────
   const ko = lang === 'ko' ? judgeKo(line.src, committed, { strict, skip }) : null
@@ -565,9 +597,19 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
     setRound((r) => r + 1)
     setWatchIdx(-1)
     if (mode === 'whole') {
+      setWatchFor('whole')
+      setFollow(true)
       setPhase('watch')
       player.current?.playFrom((material.lines[0].start ?? 0) + offset)
     } else setPhase('type')
+  }
+  /** 치기 전에 영상을 보며 마음에 드는 줄만 고른다. 이어 하기 자리는 건드리지 않는다 */
+  function startPick() {
+    setWatchFor('pick')
+    setFollow(true)
+    setWatchIdx(-1)
+    setPhase('watch')
+    player.current?.playFrom((material.lines[0].start ?? 0) + offset)
   }
   function openSetup() {
     player.current?.pause()
@@ -629,7 +671,17 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
       <h2>{t.modeQuestion}</h2>
       <div className="modes" role="radiogroup" aria-label={t.modeQuestion}>
         {STUDY_MODES.map((m, i) => (
-          <button key={m} type="button" role="radio" aria-checked={mode === m} className="mode" onClick={() => setSettings({ mode: m })}>
+          <button
+            key={m}
+            type="button"
+            role="radio"
+            aria-checked={!pickChosen && mode === m}
+            className="mode"
+            onClick={() => {
+              setPickChosen(false)
+              setSettings({ mode: m })
+            }}
+          >
             <span className="mode-no" aria-hidden="true">
               {i + 1}
             </span>
@@ -637,12 +689,32 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
             <span className="mode-desc">{t.modes[m].desc}</span>
           </button>
         ))}
+        {material.youtubeId && (
+          <button type="button" role="radio" aria-checked={pickChosen} className="mode mode-pick" onClick={() => setPickChosen(true)}>
+            <span className="mode-no" aria-hidden="true">
+              ☆
+            </span>
+            <b>{t.pickTitle}</b>
+            <span className="mode-desc">{t.pickDesc}</span>
+          </button>
+        )}
       </div>
       <h2>{t.options}</h2>
       {toggles}
       {keyboardPick}
       <div className="setup-go">
-        {idx > 0 && idx < total ? (
+        {pickChosen ? (
+          <>
+            <button type="button" className="btn btn-primary" onClick={startPick}>
+              ☆ {t.pickStart}
+            </button>
+            {starOrder.length > 0 && (
+              <button type="button" className="btn star-go" onClick={startReview}>
+                {t.starOnly(starOrder.length)}
+              </button>
+            )}
+          </>
+        ) : idx > 0 && idx < total ? (
           <>
             <button type="button" className="btn btn-primary" onClick={() => start(idx)}>
               ▶ {t.resumeFrom(idx + 1)}
@@ -656,7 +728,7 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
             ▶ {t.start}
           </button>
         )}
-        {starOrder.length > 0 && (
+        {!material.youtubeId && starOrder.length > 0 && (
           <button type="button" className="btn star-go" onClick={startReview}>
             {t.starOnly(starOrder.length)}
           </button>
@@ -671,29 +743,46 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
     </p>
   )
 
+  const picking = watchFor === 'pick'
+  const nowLine = watchIdx >= 0 ? material.lines[watchIdx] : undefined
+  const nowStarred = !!nowLine && starred.includes(nowLine.id)
   const watch = (
-    <section className="watch" aria-label={t.modes.whole.name}>
-      <p className="watch-lead">
-        {t.watchLead} {t.starHint}
-      </p>
+    <section className="watch" aria-label={picking ? t.pickTitle : t.modes.whole.name}>
+      <button type="button" className="watch-back" onClick={openSetup}>
+        ← {t.backToSetup}
+      </button>
+      <p className="watch-lead">{picking ? t.pickLead : `${t.watchLead} ${t.starHint}`}</p>
       {waitNote}
       <div className="watch-go">
-        <button type="button" className="btn" onClick={() => player.current?.playFrom((material.lines[0].start ?? 0) + offset)}>
-          ▶ {t.watchPlay}
-        </button>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => {
-            player.current?.pause()
-            setRound((r) => r + 1)
-            setPhase('type')
-          }}
-        >
-          {t.watchDone}
-        </button>
-        {starOrder.length > 0 && (
-          <button type="button" className="btn star-go" onClick={startReview}>
+        {!follow && watchIdx >= 0 && (
+          <button type="button" className="btn follow-now" onClick={() => setFollow(true)}>
+            ↓ {t.followNow}
+          </button>
+        )}
+        {picking ? (
+          <button type="button" className="btn btn-primary star-now" aria-pressed={nowStarred} disabled={!nowLine} onClick={() => nowLine && star(nowLine.id)}>
+            {nowStarred ? '★' : '☆'} {t.starNow}
+          </button>
+        ) : (
+          <>
+            <button type="button" className="btn" onClick={() => player.current?.playFrom((material.lines[0].start ?? 0) + offset)}>
+              ▶ {t.watchPlay}
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                player.current?.pause()
+                setRound((r) => r + 1)
+                setPhase('type')
+              }}
+            >
+              {t.watchDone}
+            </button>
+          </>
+        )}
+        {(picking || starOrder.length > 0) && (
+          <button type="button" className="btn star-go" disabled={!starOrder.length} onClick={startReview}>
             {t.starOnly(starOrder.length)}
           </button>
         )}
@@ -701,7 +790,14 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
       <ol className="watch-list" ref={watchRef}>
         {material.lines.map((l, i) => (
           <li key={l.id} data-now={i === watchIdx || undefined}>
-            <button type="button" onClick={() => l.start !== undefined && player.current?.playFrom(l.start + offset)}>
+            <button
+              type="button"
+              onClick={() => {
+                if (l.start === undefined) return
+                setFollow(true)
+                player.current?.playFrom(l.start + offset)
+              }}
+            >
               <span lang={htmlLang}>{l.src}</span>
               {settings.show.meaning && l.ko && <small lang={toHtmlLang}>{l.ko}</small>}
             </button>

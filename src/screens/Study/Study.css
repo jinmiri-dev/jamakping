@@ -1038,9 +1038,6 @@
   .watch .watch-go .btn {
     flex: 1;
   }
-  .watch .watch-go .star-go {
-    flex-basis: 100%;
-  }
 }
 @media (pointer: coarse) {
   .row-now > .row-star {
@@ -1051,4 +1048,23 @@
     position: absolute;
     inset: -6px;
   }
+}
+
+/* ── 마음에 드는 줄만 치기: 영상을 보며 줄을 고르는 화면 ── */
+.watch-back {
+  align-self: flex-start;
+  min-height: var(--tap);
+  margin: -8px 0 -4px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+.watch-back:hover {
+  color: var(--ink);
+}
+.watch-go .follow-now {
+  flex-basis: 100%;
 }

@@ -81,6 +81,13 @@ export interface Text {
   starOnly: (lines: number) => string
   starOnlyName: string
   starHint: string
+  pickTitle: string
+  pickDesc: string
+  pickStart: string
+  pickLead: string
+  starNow: string
+  followNow: string
+  backToSetup: string
   tapWord: string
   lookingUp: string
   noMeaning: string
@@ -188,6 +195,13 @@ const ko: Text = {
   starOnly: (n) => `★ 별표한 ${n}줄만 치기`,
   starOnlyName: '별표한 줄만',
   starHint: '마음에 드는 줄은 ☆ 를 눌러 두세요. 나중에 그 줄만 다시 칠 수 있어요.',
+  pickTitle: '마음에 드는 줄만 치기',
+  pickDesc: '시간이 없을 때는 영상을 한 번 보면서 마음에 드는 줄에 별표를 하고, 그 줄만 쳐 보세요.',
+  pickStart: '영상 보며 줄 고르기',
+  pickLead: '영상을 보면서 마음에 드는 줄이 나오면 아래 "지금 줄 별표"를 누르세요. 목록의 ☆ 를 눌러도 돼요.',
+  starNow: '지금 줄 별표',
+  followNow: '지금 나오는 줄로 가기',
+  backToSetup: '공부법 고르기',
   tapWord: '낱말을 누르면 뜻이 나와요.',
   lookingUp: '뜻을 찾는 중…',
   noMeaning: '여기서는 뜻을 바로 찾지 못했어요. 사전에서 확인해 보세요.',
@@ -294,6 +308,13 @@ const en: Text = {
   starOnly: (n) => `★ Type starred lines only (${n})`,
   starOnlyName: 'Starred lines only',
   starHint: 'Tap ☆ on lines you like. Later you can type just those lines.',
+  pickTitle: 'Type only the lines you like',
+  pickDesc: 'Short on time? Watch the video once, star the lines you like, then type just those.',
+  pickStart: 'Watch and pick lines',
+  pickLead: 'While the video plays, press "Star this moment" when a line you like comes up. You can also tap ☆ in the list.',
+  starNow: 'Star this moment',
+  followNow: 'Jump to the current line',
+  backToSetup: 'Study options',
   tapWord: 'Tap a word to see its meaning.',
   lookingUp: 'Looking it up…',
   noMeaning: 'No quick meaning here. Check the dictionary.',
@@ -400,6 +421,13 @@ const ja: Text = {
   starOnly: (n) => `★ 星をつけた${n}行だけ打つ`,
   starOnlyName: '星をつけた行だけ',
   starHint: '気に入った行は ☆ を押しておきましょう。あとでその行だけ打てます。',
+  pickTitle: '気に入った行だけ打つ',
+  pickDesc: '時間がないときは、動画を一度見ながら気に入った行に星をつけて、その行だけ打ってみましょう。',
+  pickStart: '動画を見ながら行を選ぶ',
+  pickLead: '動画を見ながら、気に入った行が流れたら下の「いまの行に星」を押してください。一覧の ☆ でもかまいません。',
+  starNow: 'いまの行に星',
+  followNow: 'いま流れている行へ',
+  backToSetup: '学び方を選ぶ',
   tapWord: '単語を押すと意味が出ます。',
   lookingUp: '意味を調べています…',
   noMeaning: 'ここでは意味が見つかりませんでした。辞書で確認してください。',
@@ -506,6 +534,13 @@ const zh: Text = {
   starOnly: (n) => `★ 只打加星标的${n}句`,
   starOnlyName: '只打加星标的句子',
   starHint: '喜欢的句子可以点 ☆，之后可以只打这些句子。',
+  pickTitle: '只打喜欢的句子',
+  pickDesc: '没时间时，先看一遍视频，给喜欢的句子加星标，然后只打这些句子。',
+  pickStart: '边看视频边选句子',
+  pickLead: '看视频时，出现喜欢的句子就点下面的“给当前句加星”。也可以点列表里的 ☆。',
+  starNow: '给当前句加星',
+  followNow: '回到正在播放的句子',
+  backToSetup: '选择学习方式',
   tapWord: '点单词可以看意思。',
   lookingUp: '正在查意思…',
   noMeaning: '这里没有找到意思，请在词典里查看。',
@@ -612,6 +647,13 @@ const tw: Text = {
   starOnly: (n) => `★ 只打加星號的${n}句`,
   starOnlyName: '只打加星號的句子',
   starHint: '喜歡的句子可以按 ☆，之後可以只打這些句子。',
+  pickTitle: '只打喜歡的句子',
+  pickDesc: '沒時間時，先看一遍影片，為喜歡的句子加星號，然後只打這些句子。',
+  pickStart: '邊看影片邊選句子',
+  pickLead: '看影片時，出現喜歡的句子就按下面的「為目前這句加星」。也可以按列表裡的 ☆。',
+  starNow: '為目前這句加星',
+  followNow: '回到正在播放的句子',
+  backToSetup: '選擇學習方式',
   tapWord: '點單字可以看意思。',
   lookingUp: '正在查意思…',
   noMeaning: '這裡找不到意思，請在字典裡查看。',
@@ -718,6 +760,13 @@ const mn: Text = {
   starOnly: (n) => `★ Одтой ${n} мөрийг л бичих`,
   starOnlyName: 'Зөвхөн одтой мөр',
   starHint: 'Таалагдсан мөрөн дээр ☆ дарж тэмдэглээрэй. Дараа нь зөвхөн тэр мөрүүдийг бичиж болно.',
+  pickTitle: 'Таалагдсан мөрөө л бичих',
+  pickDesc: 'Цаг бага байвал бичлэгийг нэг үзэхдээ таалагдсан мөрөө одоор тэмдэглээд, зөвхөн тэдгээрийг бичээрэй.',
+  pickStart: 'Үзэнгээ мөр сонгох',
+  pickLead: 'Бичлэг үзэж байхдаа таалагдсан мөр гарвал доорх "Одоогийн мөрийг тэмдэглэх"-ийг дарна уу. Жагсаалтын ☆-ыг ч дарж болно.',
+  starNow: 'Одоогийн мөрийг тэмдэглэх',
+  followNow: 'Одоо гарч буй мөр рүү',
+  backToSetup: 'Суралцах арга сонгох',
   tapWord: 'Үг дээр дарвал утга гарна.',
   lookingUp: 'Утгыг хайж байна…',
   noMeaning: 'Утгыг эндээс олсонгүй. Толь бичгээс харна уу.',
