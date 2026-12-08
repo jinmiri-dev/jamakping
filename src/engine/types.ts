@@ -78,6 +78,8 @@ export interface Progress {
   materialId: string
   lineIndex: number
   results: LineResult[]
+  /** 별표한 줄(줄 id). 마음에 든 줄만 다시 칠 때 쓴다 */
+  starred?: string[]
   /** 이어서 하기 순서 */
   updatedAt: number
 }

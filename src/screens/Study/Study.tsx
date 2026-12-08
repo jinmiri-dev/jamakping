@@ -23,6 +23,7 @@ import { fillLines } from '../../services/translate'
 import { openVideo, parseVideoMaterialId } from '../../services/youtube'
 import { syncStep } from '../../services/youtubeSync'
 import { lineRecorder } from './lineRecorder'
+import { placeIn, starredIndexes, stepIn, toggleStar } from './stars'
 import './Study.css'
 
 type Phase = 'setup' | 'watch' | 'type' | 'done'
@@ -194,6 +195,11 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
   const [phase, setPhase] = useState<Phase>('setup')
   const [idx, setIdx] = useState(finished ? 0 : (initial?.lineIndex ?? 0))
   const [results, setResults] = useState<LineResult[]>(finished ? [] : (initial?.results ?? []))
+  /** 별표한 줄(줄 id) */
+  const [starred, setStarred] = useState<string[]>(initial?.starred ?? [])
+  /** 별표한 줄만 치는 중: 그 줄들의 차례와, 끝나면 돌려놓을 전체 진행 */
+  const [review, setReview] = useState<{ only: number[]; keep: { idx: number; results: LineResult[] } } | null>(null)
+  const only = review?.only ?? null
   const [value, setValue] = useState('')
   /** 채점하는 글(한국어 밖에서는 입력기가 확정한 글자만) */
   const [committed, setCommitted] = useState('')
@@ -257,10 +263,26 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
     [line, lang, offset, settings.rate],
   )
 
+  // 마지막으로 저장한 진행(별표만 바꿀 때 이어 하기 자리를 건드리지 않게)
+  const lastSaved = useRef({ lineIndex: initial?.lineIndex ?? 0, results: initial?.results ?? [] })
+  const starredRef = useRef(starred)
+  starredRef.current = starred
   const persist = useCallback(
-    (lineIndex: number, list: LineResult[]) => void store.saveProgress({ materialId: material.id, lineIndex, results: list, updatedAt: Date.now() }),
+    (lineIndex: number, list: LineResult[], stars: string[] = starredRef.current) => {
+      lastSaved.current = { lineIndex, results: list }
+      void store.saveProgress({ materialId: material.id, lineIndex, results: list, ...(stars.length ? { starred: stars } : {}), updatedAt: Date.now() })
+    },
     [store, material.id],
   )
+  /** 별표를 붙이거나 뗀다 */
+  const star = (id: string) => {
+    // 화면이 다시 그려지기 전에 연달아 눌러도 앞의 별표를 잃지 않게 가장 최근 값에서 바꾼다
+    const next = toggleStar(starredRef.current, id)
+    starredRef.current = next
+    setStarred(next)
+    persist(lastSaved.current.lineIndex, lastSaved.current.results, next)
+  }
+  const starOrder = useMemo(() => starredIndexes(material.lines, starred), [material, starred])
 
   const goTo = useCallback(
     (n: number) => {
@@ -285,7 +307,7 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
     setWord(null)
     doneRef.current = false
     stopSpeaking()
-    if (mode !== 'whole') void listen()
+    if (mode !== 'whole' || review) void listen()
     inputRef.current?.focus({ preventScroll: true })
     if (device === 'mobile') rowRef.current?.scrollIntoView?.({ block: 'center' })
     // PC 라도 창이 좁거나 낮으면 지금 줄이 영상 뒤나 화면 아래로 갈 수 있다. 다 보일 때는 움직이지 않는다
@@ -310,6 +332,8 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
       const last = material.lines[total - 1]
       if (at >= (last.end ?? Infinity) - 0.2) {
         player.current?.pause()
+        // 별표한 줄이 있으면 전체를 칠지 그 줄만 칠지 고르게 둔다(단추는 화면에 늘 보인다)
+        if (starredRef.current.length) return
         setRound((r) => r + 1)
         setPhase('type')
         return
@@ -395,13 +419,14 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
     const nextResults = [...results.filter((x) => x.lineId !== line.id), r]
     setResults(nextResults)
     setLineDone(true)
-    persist(idx + 1, nextResults)
+    // 별표한 줄만 칠 때는 전체 진행(이어 하기 자리)을 건드리지 않는다
+    if (!review) persist(idx + 1, nextResults)
     // 공부법에 따라: 그 줄을 한 번 더 듣고 넘어가거나(echo), 바로 다음 줄로. 그 사이 Enter 를 누르면 바로 넘어간다
     const doneAt = idx
     void (async () => {
       if (mode === 'echo') await listen()
       else await wait(450)
-      if (idxRef.current === doneAt && phaseRef.current === 'type' && doneRef.current) goTo(doneAt + 1)
+      if (idxRef.current === doneAt && phaseRef.current === 'type' && doneRef.current) goTo(stepIn(only, doneAt, 1, total))
     })()
   }
 
@@ -497,17 +522,17 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
       if (e.isComposing) return
       if (e.key === 'Enter' && lineDone) {
         e.preventDefault()
-        goTo(idx + 1)
+        goTo(stepIn(only, idx, 1, total))
       } else if (e.key === 'Escape') {
         e.preventDefault()
         if (word) setWord(null)
         else void listen()
-      } else if (e.ctrlKey && e.key === 'ArrowLeft') goTo(idx - 1)
-      else if (e.ctrlKey && e.key === 'ArrowRight') goTo(idx + 1)
+      } else if (e.ctrlKey && e.key === 'ArrowLeft') goTo(stepIn(only, idx, -1, total))
+      else if (e.ctrlKey && e.key === 'ArrowRight') goTo(stepIn(only, idx, 1, total))
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [phase, lineDone, idx, goTo, listen, word])
+  }, [phase, lineDone, idx, goTo, listen, word, only, total])
 
   /** 낱말을 누르면 뜻을 찾아 보여 준다 */
   function openWord(g: Segment, at: number) {
@@ -518,7 +543,20 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
     void wordMeaning({ target: lang, to, word: g.text, line }).then((meaning) => setWord((w) => (w && w.at === at && w.text === g.text ? { ...w, meaning } : w)))
   }
 
+  /** 별표한 줄만 친다. 전체 진행은 따로 두었다가 끝나면 돌려놓는다 */
+  function startReview() {
+    if (!starOrder.length) return
+    player.current?.pause()
+    stopSpeaking()
+    setReview({ only: starOrder, keep: review?.keep ?? { idx, results } })
+    setResults([])
+    setIdx(starOrder[0])
+    setRound((r) => r + 1)
+    setWatchIdx(-1)
+    setPhase('type')
+  }
   function start(from: number) {
+    setReview(null)
     if (from === 0) {
       setResults([])
       persist(0, [])
@@ -534,6 +572,11 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
   function openSetup() {
     player.current?.pause()
     stopSpeaking()
+    if (review) {
+      setIdx(review.keep.idx)
+      setResults(review.keep.results)
+      setReview(null)
+    }
     setPhase('setup')
   }
   function nudge(by: number) {
@@ -613,6 +656,11 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
             ▶ {t.start}
           </button>
         )}
+        {starOrder.length > 0 && (
+          <button type="button" className="btn star-go" onClick={startReview}>
+            {t.starOnly(starOrder.length)}
+          </button>
+        )}
       </div>
     </section>
   )
@@ -625,7 +673,9 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
 
   const watch = (
     <section className="watch" aria-label={t.modes.whole.name}>
-      <p className="watch-lead">{t.watchLead}</p>
+      <p className="watch-lead">
+        {t.watchLead} {t.starHint}
+      </p>
       {waitNote}
       <div className="watch-go">
         <button type="button" className="btn" onClick={() => player.current?.playFrom((material.lines[0].start ?? 0) + offset)}>
@@ -642,6 +692,11 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
         >
           {t.watchDone}
         </button>
+        {starOrder.length > 0 && (
+          <button type="button" className="btn star-go" onClick={startReview}>
+            {t.starOnly(starOrder.length)}
+          </button>
+        )}
       </div>
       <ol className="watch-list" ref={watchRef}>
         {material.lines.map((l, i) => (
@@ -649,6 +704,9 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
             <button type="button" onClick={() => l.start !== undefined && player.current?.playFrom(l.start + offset)}>
               <span lang={htmlLang}>{l.src}</span>
               {settings.show.meaning && l.ko && <small lang={toHtmlLang}>{l.ko}</small>}
+            </button>
+            <button type="button" className="watch-star" aria-pressed={starred.includes(l.id)} aria-label={t.starLine} title={t.starLine} onClick={() => star(l.id)}>
+              {starred.includes(l.id) ? '★' : '☆'}
             </button>
           </li>
         ))}
@@ -741,18 +799,24 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
   )
   // 영문 자판 그림으로는 자리를 알려 줄 수 없는 글자(악센트 등)
   const keyNote = settings.show.keys && !!layout && !rich && !lineDone && !!seg && seg.isWord && !seg.confident && <p className="keys keys-note">{t.keyVaries}</p>
+  // 앞뒤로 보여 줄 줄: 별표한 줄만 칠 때는 그 줄들 가운데서
+  const before = only ? only.filter((i) => i < idx).slice(-2) : [idx - 2, idx - 1].filter((i) => i >= 0)
+  const after = only ? only.filter((i) => i > idx).slice(0, 3) : [idx + 1, idx + 2, idx + 3].filter((i) => i < total)
   const sheet = (
     <section className="sheet" aria-label={material.title}>
       {!kbUp &&
-        material.lines.slice(Math.max(0, idx - 2), idx).map((l) => (
-          <p key={l.id} className="row row-done" lang={htmlLang}>
-            {l.src}
+        before.map((i) => (
+          <p key={material.lines[i].id} className="row row-done" lang={htmlLang}>
+            {material.lines[i].src}
           </p>
         ))}
       {waitNote}
       <div className="row row-now" ref={rowRef} data-done={lineDone || undefined} data-wrong={res.wrongAt !== undefined || undefined}>
         <button type="button" className="row-play" aria-label={t.listen} title={t.listen} onMouseDown={(e) => e.preventDefault()} onClick={() => void listen()}>
           ▶
+        </button>
+        <button type="button" className="row-star" aria-pressed={starred.includes(line.id)} aria-label={t.starLine} title={t.starLine} onMouseDown={(e) => e.preventDefault()} onClick={() => star(line.id)}>
+          {starred.includes(line.id) ? '★' : '☆'}
         </button>
         {keyChips}
         {keyNote}
@@ -807,9 +871,9 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
         {wordCard}
       </div>
       {!kbUp &&
-        material.lines.slice(idx + 1, idx + 4).map((l, i) => (
-          <button key={l.id} type="button" className="row row-next" lang={htmlLang} onClick={() => goTo(idx + 1 + i)}>
-            {l.src}
+        after.map((i) => (
+          <button key={material.lines[i].id} type="button" className="row row-next" lang={htmlLang} onClick={() => goTo(i)}>
+            {material.lines[i].src}
           </button>
         ))}
     </section>
@@ -827,13 +891,15 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
     </section>
   )
 
+  const place = placeIn(only, idx, total)
+  const placeAt = Math.min(place.at + (lineDone && (!only || only.includes(idx)) ? 1 : 0), place.of)
   const hud = (
     <div className="hud" role="group" aria-label={t.progress}>
       <span className="hud-item">
         <small>{t.progress}</small>
         <b>
-          {Math.min(idx + (lineDone ? 1 : 0), total)}
-          <em>/ {total}</em>
+          {placeAt}
+          <em>/ {place.of}</em>
         </b>
       </span>
       <span className="hud-item">
@@ -851,7 +917,7 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
         </b>
       </span>
       <span className="hud-bar" aria-hidden="true">
-        <span style={{ width: `${(Math.min(idx + (lineDone ? 1 : 0), total) / total) * 100}%` }} />
+        <span style={{ width: `${(placeAt / place.of) * 100}%` }} />
       </span>
     </div>
   )
@@ -861,10 +927,10 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
       <button type="button" className="btn btn-small" onClick={() => void listen()}>
         ↻ {t.listen} {device === 'pc' && <span className="kbd">Esc</span>}
       </button>
-      <button type="button" className="btn btn-small" disabled={idx === 0} onClick={() => goTo(idx - 1)}>
+      <button type="button" className="btn btn-small" disabled={stepIn(only, idx, -1, total) === idx} onClick={() => goTo(stepIn(only, idx, -1, total))}>
         ← {t.prev}
       </button>
-      <button type="button" className="btn btn-small" onClick={() => goTo(idx + 1)}>
+      <button type="button" className="btn btn-small" onClick={() => goTo(stepIn(only, idx, 1, total))}>
         {t.next} →
       </button>
     </div>
@@ -875,7 +941,7 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
       {controls}
       <button type="button" className="mode-now" onClick={openSetup}>
         <small>{t.changeMode}</small>
-        <b>{t.modes[mode].name}</b>
+        <b>{review ? t.starOnlyName : t.modes[mode].name}</b>
         <span aria-hidden="true">›</span>
       </button>
       {toggles}
@@ -912,7 +978,7 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
           <dt>{t.progress}</dt>
           <dd>
             {results.length}
-            <em>/ {total}</em>
+            <em>/ {review ? review.only.length : total}</em>
           </dd>
         </div>
         <div>
@@ -938,6 +1004,11 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
         <button type="button" className="btn btn-primary" onClick={openSetup}>
           {t.again}
         </button>
+        {starOrder.length > 0 && (
+          <button type="button" className="btn star-go" onClick={startReview}>
+            {t.starOnly(starOrder.length)}
+          </button>
+        )}
         <a className="btn" href={href({ name: 'videos', lang })}>
           {t.otherVideo}
         </a>

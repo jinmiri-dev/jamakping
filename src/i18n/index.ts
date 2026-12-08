@@ -77,6 +77,10 @@ export interface Text {
   watchLead: string
   watchPlay: string
   watchDone: string
+  starLine: string
+  starOnly: (lines: number) => string
+  starOnlyName: string
+  starHint: string
   tapWord: string
   lookingUp: string
   noMeaning: string
@@ -180,6 +184,10 @@ const ko: Text = {
   watchLead: '먼저 영상을 끝까지 들어 보세요. 지금 나오는 줄이 밝게 보여요.',
   watchPlay: '처음부터 듣기',
   watchDone: '다 들었어요, 이제 치기',
+  starLine: '이 줄에 별표',
+  starOnly: (n) => `★ 별표한 ${n}줄만 치기`,
+  starOnlyName: '별표한 줄만',
+  starHint: '마음에 드는 줄은 ☆ 를 눌러 두세요. 나중에 그 줄만 다시 칠 수 있어요.',
   tapWord: '낱말을 누르면 뜻이 나와요.',
   lookingUp: '뜻을 찾는 중…',
   noMeaning: '여기서는 뜻을 바로 찾지 못했어요. 사전에서 확인해 보세요.',
@@ -282,6 +290,10 @@ const en: Text = {
   watchLead: 'Watch the video to the end first. The line being spoken lights up.',
   watchPlay: 'Play from the start',
   watchDone: 'Done watching, start typing',
+  starLine: 'Star this line',
+  starOnly: (n) => `★ Type starred lines only (${n})`,
+  starOnlyName: 'Starred lines only',
+  starHint: 'Tap ☆ on lines you like. Later you can type just those lines.',
   tapWord: 'Tap a word to see its meaning.',
   lookingUp: 'Looking it up…',
   noMeaning: 'No quick meaning here. Check the dictionary.',
@@ -384,6 +396,10 @@ const ja: Text = {
   watchLead: 'まず動画を最後まで聞いてください。いま流れている行が明るくなります。',
   watchPlay: '最初から聞く',
   watchDone: '聞き終わりました、打ちはじめる',
+  starLine: 'この行に星をつける',
+  starOnly: (n) => `★ 星をつけた${n}行だけ打つ`,
+  starOnlyName: '星をつけた行だけ',
+  starHint: '気に入った行は ☆ を押しておきましょう。あとでその行だけ打てます。',
   tapWord: '単語を押すと意味が出ます。',
   lookingUp: '意味を調べています…',
   noMeaning: 'ここでは意味が見つかりませんでした。辞書で確認してください。',
@@ -486,6 +502,10 @@ const zh: Text = {
   watchLead: '先把视频听到最后。正在播放的句子会亮起来。',
   watchPlay: '从头播放',
   watchDone: '听完了，开始打字',
+  starLine: '给这句加星标',
+  starOnly: (n) => `★ 只打加星标的${n}句`,
+  starOnlyName: '只打加星标的句子',
+  starHint: '喜欢的句子可以点 ☆，之后可以只打这些句子。',
   tapWord: '点单词可以看意思。',
   lookingUp: '正在查意思…',
   noMeaning: '这里没有找到意思，请在词典里查看。',
@@ -588,6 +608,10 @@ const tw: Text = {
   watchLead: '先把影片聽到最後。正在播放的句子會亮起來。',
   watchPlay: '從頭播放',
   watchDone: '聽完了，開始打字',
+  starLine: '為這句加星號',
+  starOnly: (n) => `★ 只打加星號的${n}句`,
+  starOnlyName: '只打加星號的句子',
+  starHint: '喜歡的句子可以按 ☆，之後可以只打這些句子。',
   tapWord: '點單字可以看意思。',
   lookingUp: '正在查意思…',
   noMeaning: '這裡找不到意思，請在字典裡查看。',
@@ -690,6 +714,10 @@ const mn: Text = {
   watchLead: 'Эхлээд бичлэгийг дуустал сонсоорой. Одоо хэлж буй мөр тодорно.',
   watchPlay: 'Эхнээс нь сонсох',
   watchDone: 'Сонсож дууслаа, бичиж эхлэх',
+  starLine: 'Энэ мөрийг одоор тэмдэглэх',
+  starOnly: (n) => `★ Одтой ${n} мөрийг л бичих`,
+  starOnlyName: 'Зөвхөн одтой мөр',
+  starHint: 'Таалагдсан мөрөн дээр ☆ дарж тэмдэглээрэй. Дараа нь зөвхөн тэр мөрүүдийг бичиж болно.',
   tapWord: 'Үг дээр дарвал утга гарна.',
   lookingUp: 'Утгыг хайж байна…',
   noMeaning: 'Утгыг эндээс олсонгүй. Толь бичгээс харна уу.',
