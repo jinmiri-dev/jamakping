@@ -88,6 +88,10 @@ export interface Text {
   starNow: string
   followNow: string
   backToSetup: string
+  pickAgain: string
+  pickEnded: (lines: number) => string
+  pickEndedNone: string
+  starDoneTitle: string
   tapWord: string
   lookingUp: string
   noMeaning: string
@@ -202,6 +206,10 @@ const ko: Text = {
   starNow: '지금 줄 별표',
   followNow: '지금 나오는 줄로 가기',
   backToSetup: '공부법 고르기',
+  pickAgain: '영상 다시 보며 고르기',
+  pickEnded: (n) => `영상이 끝났어요. 아래 단추로 별표한 ${n}줄을 쳐 보세요.`,
+  pickEndedNone: '별표한 줄이 없어요. 목록에서 줄을 누르면 다시 들을 수 있고, ☆ 를 누르면 별표돼요.',
+  starDoneTitle: '별표한 줄을 다 쳤어요',
   tapWord: '낱말을 누르면 뜻이 나와요.',
   lookingUp: '뜻을 찾는 중…',
   noMeaning: '여기서는 뜻을 바로 찾지 못했어요. 사전에서 확인해 보세요.',
@@ -315,6 +323,10 @@ const en: Text = {
   starNow: 'Star this moment',
   followNow: 'Jump to the current line',
   backToSetup: 'Study options',
+  pickAgain: 'Watch again and pick',
+  pickEnded: (n) => `The video has ended. Use the button below to type your ${n} starred lines.`,
+  pickEndedNone: 'No lines starred yet. Tap a line in the list to hear it again, and tap ☆ to star it.',
+  starDoneTitle: 'You typed all your starred lines',
   tapWord: 'Tap a word to see its meaning.',
   lookingUp: 'Looking it up…',
   noMeaning: 'No quick meaning here. Check the dictionary.',
@@ -428,6 +440,10 @@ const ja: Text = {
   starNow: 'いまの行に星',
   followNow: 'いま流れている行へ',
   backToSetup: '学び方を選ぶ',
+  pickAgain: 'もう一度見ながら選ぶ',
+  pickEnded: (n) => `動画が終わりました。下のボタンで星をつけた${n}行を打ってみましょう。`,
+  pickEndedNone: '星をつけた行がありません。一覧の行を押すともう一度聞けます。☆ を押すと星がつきます。',
+  starDoneTitle: '星をつけた行を打ち終えました',
   tapWord: '単語を押すと意味が出ます。',
   lookingUp: '意味を調べています…',
   noMeaning: 'ここでは意味が見つかりませんでした。辞書で確認してください。',
@@ -541,6 +557,10 @@ const zh: Text = {
   starNow: '给当前句加星',
   followNow: '回到正在播放的句子',
   backToSetup: '选择学习方式',
+  pickAgain: '再看一遍选句子',
+  pickEnded: (n) => `视频播完了。用下面的按钮打加星标的${n}句吧。`,
+  pickEndedNone: '还没有加星标的句子。点列表里的句子可以再听一遍，点 ☆ 就能加星标。',
+  starDoneTitle: '加星标的句子都打完了',
   tapWord: '点单词可以看意思。',
   lookingUp: '正在查意思…',
   noMeaning: '这里没有找到意思，请在词典里查看。',
@@ -654,6 +674,10 @@ const tw: Text = {
   starNow: '為目前這句加星',
   followNow: '回到正在播放的句子',
   backToSetup: '選擇學習方式',
+  pickAgain: '再看一遍選句子',
+  pickEnded: (n) => `影片播完了。用下面的按鈕打加星號的${n}句吧。`,
+  pickEndedNone: '還沒有加星號的句子。按列表裡的句子可以再聽一遍，按 ☆ 就能加星號。',
+  starDoneTitle: '加星號的句子都打完了',
   tapWord: '點單字可以看意思。',
   lookingUp: '正在查意思…',
   noMeaning: '這裡找不到意思，請在字典裡查看。',
@@ -767,6 +791,10 @@ const mn: Text = {
   starNow: 'Одоогийн мөрийг тэмдэглэх',
   followNow: 'Одоо гарч буй мөр рүү',
   backToSetup: 'Суралцах арга сонгох',
+  pickAgain: 'Дахин үзэж сонгох',
+  pickEnded: (n) => `Бичлэг дууслаа. Доорх товчоор одтой ${n} мөрөө бичээрэй.`,
+  pickEndedNone: 'Одтой мөр алга. Жагсаалтын мөрийг дарвал дахин сонсоно, ☆ дарвал одоор тэмдэглэнэ.',
+  starDoneTitle: 'Одтой мөрүүдээ бичиж дууслаа',
   tapWord: 'Үг дээр дарвал утга гарна.',
   lookingUp: 'Утгыг хайж байна…',
   noMeaning: 'Утгыг эндээс олсонгүй. Толь бичгээс харна уу.',

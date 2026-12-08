@@ -1068,3 +1068,9 @@
 .watch-go .follow-now {
   flex-basis: 100%;
 }
+.watch-go .pick-end {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ink);
+  font-weight: 500;
+}

@@ -215,6 +215,8 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
   const [watchFor, setWatchFor] = useState<'whole' | 'pick'>('whole')
   /** 줄 목록이 지금 나오는 줄을 따라 움직이는지(사람이 직접 굴리면 멈춘다) */
   const [follow, setFollow] = useState(true)
+  /** 듣는 화면에서 영상이 끝까지 나왔다 */
+  const [watchEnded, setWatchEnded] = useState(false)
   /** 시작 화면에서 '마음에 드는 줄만 치기'를 골랐는지(별표한 줄이 있으면 처음부터 골라 둔다) */
   const [pickChosen, setPickChosen] = useState(() => !!initial?.starred?.length)
   const [kbNote, setKbNote] = useState('')
@@ -341,12 +343,14 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
       const last = material.lines[total - 1]
       if (at >= (last.end ?? Infinity) - 0.2) {
         player.current?.pause()
+        setWatchEnded(true)
         // 줄을 고르러 왔거나 별표한 줄이 있으면 전체를 칠지 그 줄만 칠지 고르게 둔다(단추는 화면에 늘 보인다)
         if (watchForRef.current === 'pick' || starredRef.current.length) return
         setRound((r) => r + 1)
         setPhase('type')
         return
       }
+      setWatchEnded(false)
       setWatchIdx(material.lines.findLastIndex((l) => l.start !== undefined && l.start <= at))
       return
     }
@@ -703,17 +707,19 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
       {toggles}
       {keyboardPick}
       <div className="setup-go">
-        {pickChosen ? (
+        {pickChosen && starOrder.length > 0 ? (
           <>
-            <button type="button" className="btn btn-primary" onClick={startPick}>
-              ☆ {t.pickStart}
+            <button type="button" className="btn btn-primary star-go" onClick={startReview}>
+              {t.starOnly(starOrder.length)}
             </button>
-            {starOrder.length > 0 && (
-              <button type="button" className="btn star-go" onClick={startReview}>
-                {t.starOnly(starOrder.length)}
-              </button>
-            )}
+            <button type="button" className="btn" onClick={startPick}>
+              ☆ {t.pickAgain}
+            </button>
           </>
+        ) : pickChosen ? (
+          <button type="button" className="btn btn-primary" onClick={startPick}>
+            ☆ {t.pickStart}
+          </button>
         ) : idx > 0 && idx < total ? (
           <>
             <button type="button" className="btn btn-primary" onClick={() => start(idx)}>
@@ -754,13 +760,19 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
       <p className="watch-lead">{picking ? t.pickLead : `${t.watchLead} ${t.starHint}`}</p>
       {waitNote}
       <div className="watch-go">
+        {picking && watchEnded && (
+          // 좁은 화면에서는 이 줄이 화면 아래에 붙어 있으므로 끝났다는 안내도 여기에 둔다
+          <p className="pick-end" role="status">
+            {starOrder.length ? t.pickEnded(starOrder.length) : t.pickEndedNone}
+          </p>
+        )}
         {!follow && watchIdx >= 0 && (
           <button type="button" className="btn follow-now" onClick={() => setFollow(true)}>
             ↓ {t.followNow}
           </button>
         )}
         {picking ? (
-          <button type="button" className="btn btn-primary star-now" aria-pressed={nowStarred} disabled={!nowLine} onClick={() => nowLine && star(nowLine.id)}>
+          <button type="button" className={`btn star-now${watchEnded && starOrder.length ? '' : ' btn-primary'}`} aria-pressed={nowStarred} disabled={!nowLine} onClick={() => nowLine && star(nowLine.id)}>
             {nowStarred ? '★' : '☆'} {t.starNow}
           </button>
         ) : (
@@ -781,8 +793,8 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
             </button>
           </>
         )}
-        {(picking || starOrder.length > 0) && (
-          <button type="button" className="btn star-go" disabled={!starOrder.length} onClick={startReview}>
+        {starOrder.length > 0 && (
+          <button type="button" className={`btn star-go${picking && watchEnded ? ' btn-primary' : ''}`} onClick={startReview}>
             {t.starOnly(starOrder.length)}
           </button>
         )}
@@ -1060,12 +1072,12 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
   )
 
   const done = (
-    <section className="result" aria-label={t.resultTitle}>
+    <section className="result" aria-label={review ? t.starDoneTitle : t.resultTitle}>
       <Mascot mood="ping" className="mascot mascot-lg ping-pop" />
       <p className="result-ping display" aria-hidden="true">
         {t.ping}
       </p>
-      <h1 className="display">{t.resultTitle}</h1>
+      <h1 className="display">{review ? t.starDoneTitle : t.resultTitle}</h1>
       <p className="result-title" lang={htmlLang}>
         {material.title}
       </p>
@@ -1097,13 +1109,27 @@ function StudyView({ material, initial }: { material: Material; initial: Progres
         </div>
       </dl>
       <div className="setup-go">
-        <button type="button" className="btn btn-primary" onClick={openSetup}>
-          {t.again}
-        </button>
-        {starOrder.length > 0 && (
-          <button type="button" className="btn star-go" onClick={startReview}>
-            {t.starOnly(starOrder.length)}
-          </button>
+        {review && starOrder.length > 0 ? (
+          // 별표한 줄만 쳤을 때: 그 줄들을 한 번 더 치는 것이 먼저, 공부법은 따로 고른다
+          <>
+            <button type="button" className="btn btn-primary star-go" onClick={startReview}>
+              {t.starOnly(starOrder.length)}
+            </button>
+            <button type="button" className="btn" onClick={openSetup}>
+              {t.backToSetup}
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn btn-primary" onClick={openSetup}>
+              {t.again}
+            </button>
+            {starOrder.length > 0 && (
+              <button type="button" className="btn star-go" onClick={startReview}>
+                {t.starOnly(starOrder.length)}
+              </button>
+            )}
+          </>
         )}
         <a className="btn" href={href({ name: 'videos', lang })}>
           {t.otherVideo}
